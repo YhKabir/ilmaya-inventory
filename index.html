@@ -5,7 +5,15 @@
 <meta name="theme-color" content="#650b2c"><meta name="description" content="ILMAYA Fashion Inventory Management">
 <title>ILMAYA — FASHION | Inventory</title>
 <link rel="icon" type="image/png" sizes="512x512" href="assets/ilmaya-favicon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=20261207-13">
+<link rel="stylesheet" href="css/style.css?v=20261207-14">
+<style>
+.perm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
+.perm-chip{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(101,11,44,.16);border-radius:10px;background:#fff;font-size:13px;cursor:pointer;user-select:none}
+.perm-chip input{accent-color:#650b2c;width:16px;height:16px;margin:0}
+.role-pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(101,11,44,.1);color:#650b2c}
+.perm-tags{display:flex;flex-wrap:wrap;gap:5px}
+.perm-tag{font-size:11px;padding:2px 7px;border-radius:6px;background:#f5eef1;color:#4a0820}
+</style>
 </head>
 <body>
 <div id="authModal" class="modal-backdrop" style="display:none;z-index:50;">
@@ -53,7 +61,7 @@
         <input class="field" id="signupPassword" type="password" minlength="6" required placeholder="••••••••">
       </div>
       <div class="notice" style="margin-top:12px;">
-        অ্যাকাউন্ট তৈরি করার পর কেবল <b>Owner</b> বা অনুমোদিত ইমেইলগুলোই ইনভেন্টরি ম্যানেজমেন্ট প্যানেলে প্রবেশ করতে পারবেন। সাধারণ ইউজাররা কেবল পণ্যের ক্যাটালগ দেখতে পারবেন।
+        অ্যাকাউন্ট তৈরি করলে আপনার তথ্য <b>ইউজার ও পারমিশন</b> তালিকায় যুক্ত হবে। <b>Owner</b> আপনার রোল ও পারমিশন নির্ধারণ করার পর আপনি অনুমোদিত মডিউলগুলো ব্যবহার করতে পারবেন।
       </div>
       <p id="signupError" class="danger-text mini" style="margin:8px 0 0;min-height:18px;"></p>
       <button class="btn" type="submit" id="signupSubmitBtn" style="width:100%;margin-top:8px;">অ্যাকাউন্ট তৈরি করুন</button>
@@ -102,5 +110,5 @@
     if (location.protocol !== "file:") getAnalytics(app);
   } catch (e) {}
 </script>
-<script src="js/app.js?v=20261207-13"></script>
+<script src="js/app.js?v=20261207-14"></script>
 </body></html>
