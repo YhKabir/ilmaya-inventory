@@ -88,5 +88,54 @@ function exportCSV(name,rows){let csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x
 function render(){const L=labels(),idx=lang==='bn'?0:1;const title=L[page];$('#pageTitle').textContent=Array.isArray(title)?(title[idx]||title[0]||'ILMAYA'):'ILMAYA';$('#today').textContent=dateFmt(today());document.querySelectorAll('.nav').forEach(n=>{const key=n.dataset.page,items=L[key];n.classList.toggle('active',key===page);const sp=n.querySelector('span');if(sp&&Array.isArray(items))sp.textContent=items[idx]||items[0]||key||''});const localEl=document.querySelector('[data-i=local]'),offlineEl=document.querySelector('[data-i=offline]');if(localEl)localEl.textContent=T('লোকাল ডেটাবেস','Local database');if(offlineEl)offlineEl.textContent=T('অফলাইন-রেডি','Offline-ready');const views={dashboard,products,suppliers,purchases,sales,returns,expenses:expensesPage,reports,users,settings};if(typeof views[page]!=='function')page='dashboard';const content=views[page]();$('#pageContent').innerHTML=content;wire()}
 function wire(){const on=(id,fn)=>{let e=$(id);if(e)e.onclick=fn};on('#addProduct',()=>productForm());on('#addSupplier',()=>supplierForm());on('#addPurchase',()=>purchaseForm());on('#addSale',()=>saleForm());$('#pageContent').querySelectorAll('[data-open-purchase]').forEach(b=>b.addEventListener('click',()=>purchaseForm()));$('#pageContent').querySelectorAll('[data-open-sale]').forEach(b=>b.addEventListener('click',()=>saleForm()));on('#addExpense',()=>expenseForm());on('#addReturn',()=>returnForm());on('#addUser',()=>userForm());on('#exportSales',()=>exportCSV('ilmaya-sales.csv',[['Invoice','Date','Product','Variant','Qty','Sales','COGS','Profit'],...db.sales.map(s=>[s.invoice,s.date,s.productName,s.variantName,s.qty,s.net,s.cogs,s.net-s.cogs])]));on('#exportStock',()=>exportCSV('ilmaya-stock.csv',[['Product','Color','Size','SKU','Stock','Average cost','Value'],...allVariants().map(v=>[v.product.name,v.color,v.size,v.sku,v.stock,v.avgCost,v.stock*v.avgCost])]));on('#exportLedger',()=>exportCSV('ilmaya-suppliers.csv',[['Supplier','Phone','Due'],...db.suppliers.map(s=>[s.name,s.phone,supplierDue(s.id)])]));on('#backup',backup);on('#resetData',()=>{if(confirm(T('সব লোকাল ডেটা মুছে ডেমো ডেটা ফিরিয়ে আনবেন?','Delete all local data and restore demo data?'))){db=seed();save();render();toast(T('রিসেট হয়েছে','Reset complete'))}});$('#pageContent').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));$('#pageContent').querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct)));$('#pageContent').querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&p.variants.some(v=>v.id===l.variantId)))||db.sales.some(x=>p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()});$('#pageContent').querySelectorAll('[data-purchase-detail]').forEach(b=>b.onclick=()=>purchaseDetail(b.dataset.purchaseDetail));$('#pageContent').querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));$('#pageContent').querySelectorAll('[data-supplier-edit]').forEach(b=>b.onclick=()=>supplierForm(db.suppliers.find(s=>s.id===b.dataset.supplierEdit)));$('#pageContent').querySelectorAll('[data-supplier-pay]').forEach(b=>b.onclick=()=>supplierPay(db.suppliers.find(s=>s.id===b.dataset.supplierPay)));$('#pageContent').querySelectorAll('[data-supplier-ledger]').forEach(b=>b.onclick=()=>supplierLedger(db.suppliers.find(s=>s.id===b.dataset.supplierLedger)));$('#pageContent').querySelectorAll('[data-sale-return]').forEach(b=>b.onclick=()=>returnForm(b.dataset.saleReturn));$('#pageContent').querySelectorAll('[data-expense-delete]').forEach(b=>b.onclick=()=>{if(confirm(T('এই খরচ মুছবেন?','Delete this expense?'))){db.expenses=db.expenses.filter(x=>x.id!==b.dataset.expenseDelete);save();render()}});let q=$('#productSearch'),f=$('#productFilter');if(q)q.oninput=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };if(f)f.onchange=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };$('#pageContent').querySelectorAll('.remove-line').forEach(b=>b.onclick=()=>b.closest('.variant-row,.line-row').remove());let restore=$('#restoreFile');if(restore)restore.onchange=async()=>{let file=restore.files[0];if(!file)return;try{let data=JSON.parse(await file.text());if(!data.products||!data.suppliers)throw Error('Invalid backup');if(confirm(T('বর্তমান ডেটা ব্যাকআপ দিয়ে প্রতিস্থাপন করবেন?','Replace current data with backup?'))){db=data;save();render();toast(T('ব্যাকআপ রিস্টোর হয়েছে','Backup restored'))}}catch(e){toast(T('ব্যাকআপ ফাইলটি সঠিক নয়','Invalid backup file'))}}}
 function bindProductActions(){ $('#productTable')?.querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct))); $('#productTable')?.querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust)); }
-function go(p){page=p;$('.sidebar').classList.remove('open');render()}$('#sideNav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});$('#langBtn').onclick=()=>{lang=lang==='bn'?'en':'bn';$('#langBtn').textContent=lang==='bn'?'EN':'বাং';render()};$('#menuBtn').onclick=()=>$('.sidebar').classList.toggle('open');document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalRoot').innerHTML=''});save();render();if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+function go(p){page=p;$('.sidebar').classList.remove('open');render()}$('#sideNav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});$('#langBtn').onclick=()=>{lang=lang==='bn'?'en':'bn';$('#langBtn').textContent=lang==='bn'?'EN':'বাং';render()};$('#menuBtn').onclick=()=>$('.sidebar').classList.toggle('open');document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalRoot').innerHTML=''});
+
+function initAuthGate(){
+  const loginScreen=$('#loginScreen'), loginForm=$('#loginForm'), loginError=$('#loginError'), shell=$('.app-shell');
+  const hasFirebase=window.firebase && window.ILMAYA_FIREBASE_CONFIG && window.ILMAYA_FIREBASE_CONFIG.apiKey && !String(window.ILMAYA_FIREBASE_CONFIG.apiKey).startsWith('YOUR_');
+
+  if(!hasFirebase){
+    if(loginScreen)loginScreen.style.display='none';
+    if(shell)shell.style.display='flex';
+    save();render();
+    return;
+  }
+
+  if(!firebase.apps.length)firebase.initializeApp(window.ILMAYA_FIREBASE_CONFIG);
+  const auth=firebase.auth();
+
+  const topActions=$('.top-actions');
+  if(topActions && !$('#logoutBtn')){
+    const btn=document.createElement('button');
+    btn.type='button'; btn.id='logoutBtn'; btn.className='lang-btn'; btn.textContent='Logout';
+    btn.onclick=()=>auth.signOut();
+    topActions.appendChild(btn);
+  }
+
+  if(loginForm){
+    loginForm.onsubmit=async e=>{
+      e.preventDefault();
+      loginError.textContent='';
+      const email=$('#loginEmail').value.trim(), pass=$('#loginPassword').value;
+      try{
+        await auth.signInWithEmailAndPassword(email,pass);
+      }catch(err){
+        loginError.textContent=err.message||'লগিন ব্যর্থ হয়েছে';
+      }
+    };
+  }
+
+  auth.onAuthStateChanged(user=>{
+    if(user){
+      if(loginScreen)loginScreen.style.display='none';
+      if(shell)shell.style.display='flex';
+      save();render();
+    }else{
+      if(shell)shell.style.display='none';
+      if(loginScreen)loginScreen.style.display='flex';
+    }
+  });
+}
+initAuthGate();
+if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
