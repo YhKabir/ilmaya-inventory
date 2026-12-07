@@ -1,8 +1,14 @@
 (()=>{'use strict';
 const KEY='ilmaya_inventory_v2';let lang='bn',page='dashboard',toastTimer;const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),num=v=>Math.max(0,Number(v)||0),uid=()=>crypto.randomUUID?crypto.randomUUID():'id-'+Date.now()+'-'+Math.random().toString(36).slice(2),today=()=>new Date().toISOString().slice(0,10),money=n=>'৳'+(Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}),T=(bn,en)=>lang==='bn'?bn:en;
-const seed=()=>({products:[],suppliers:[],purchases:[],sales:[],expenses:[],returns:[],supplierPayments:[],movements:[],users:[{id:'u1',name:'Owner',email:'owner@ilmaya.local',role:'Owner',active:true,permissions:['*']}],audit:[],settings:{business:'ILMAYA — FASHION',currency:'BDT'}});
-let db;try{db=JSON.parse(localStorage.getItem(KEY))||null;if(!db){let old=JSON.parse(localStorage.getItem('ilmaya_inventory_v1')||'null');db=old?{...seed(),...old,returns:[],supplierPayments:[],users:seed().users,audit:[]}:seed()}}catch{db=seed()};if(db){db={...seed(),...db};db.returns=db.returns||[];db.supplierPayments=db.supplierPayments||[];db.users=db.users||seed().users;db.audit=db.audit||[];db.settings=db.settings||seed().settings;db.purchases=(db.purchases||[]).map(x=>({...x,lines:x.lines||[{variantId:x.variantId,productName:x.productName||'Product',variantName:x.variantName||'',qty:x.qty||0,unitCost:x.unitLanded||0,landed:x.total||0,unitLanded:x.unitLanded||0}]}));db.sales=(db.sales||[]).map(x=>({...x,net:x.net??x.total??0,cogs:x.cogs??x.costTotal??0,unitCostSnapshot:x.unitCostSnapshot??(x.qty?(x.costTotal||0)/x.qty:0)}));db.products=(db.products||[]).map(p=>({...p,active:p.active!==false,stock:num(p.stock),avgCost:num(p.avgCost),minStock:p.minStock??2,variants:(p.variants||[]).map(v=>({...v,minStock:v.minStock??2}))}));if(!db.purchases.length&&!db.sales.length&&!db.expenses.length&&db.products.every(p=>['p1','p2'].includes(p.id))&&db.suppliers.every(s=>s.id==='s1')){db.products=[];db.suppliers=[];}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast(T('স্টোরেজ পূর্ণ। ছবির সাইজ কমান বা ব্যাকআপ নিন।','Storage full. Reduce image size or export backup.'))}}function audit(action,ref,details=''){db.audit.unshift({id:uid(),at:new Date().toISOString(),user:'Owner (Local)',action,ref,details});db.audit=db.audit.slice(0,500)}function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}function dateFmt(d){return d?new Date(d+'T00:00:00').toLocaleDateString(lang==='bn'?'bn-BD':'en-GB'):'—'}
+const ALL_MODULES=['dashboard','products','purchases','suppliers','sales','returns','expenses','reports','users','settings'];
+const DEFAULT_ROLE_PERMS={
+  Owner:['*'],
+  Manager:['dashboard','products','purchases','suppliers','sales','returns','expenses','reports'],
+  Seller:['sales']
+};
+const seed=()=>({products:[],suppliers:[],purchases:[],sales:[],expenses:[],returns:[],supplierPayments:[],movements:[],users:[{id:'u1',name:'Owner',email:'myahyabd20@gmail.com',role:'Owner',active:true,permissions:['*']}],audit:[],settings:{business:'ILMAYA — FASHION',currency:'BDT'}});
+let db;try{db=JSON.parse(localStorage.getItem(KEY))||null;if(!db){let old=JSON.parse(localStorage.getItem('ilmaya_inventory_v1')||'null');db=old?{...seed(),...old,returns:[],supplierPayments:[],users:seed().users,audit:[]}:seed()}}catch{db=seed()};if(db){db={...seed(),...db};db.returns=db.returns||[];db.supplierPayments=db.supplierPayments||[];db.users=(db.users&&db.users.length)?db.users:seed().users;db.users=db.users.map(u=>({...u,active:u.active!==false,role:u.role||'Seller',permissions:Array.isArray(u.permissions)?u.permissions:(u.role==='Owner'?['*']:DEFAULT_ROLE_PERMS[u.role]||['sales'])}));db.audit=db.audit||[];db.settings=db.settings||seed().settings;db.purchases=(db.purchases||[]).map(x=>({...x,lines:x.lines||[{variantId:x.variantId,productName:x.productName||'Product',variantName:x.variantName||'',qty:x.qty||0,unitCost:x.unitLanded||0,landed:x.total||0,unitLanded:x.unitLanded||0}]}));db.sales=(db.sales||[]).map(x=>({...x,net:x.net??x.total??0,cogs:x.cogs??x.costTotal??0,unitCostSnapshot:x.unitCostSnapshot??(x.qty?(x.costTotal||0)/x.qty:0)}));db.products=(db.products||[]).map(p=>({...p,active:p.active!==false,stock:num(p.stock),avgCost:num(p.avgCost),minStock:p.minStock??2,variants:(p.variants||[]).map(v=>({...v,minStock:v.minStock??2}))}));if(!db.purchases.length&&!db.sales.length&&!db.expenses.length&&db.products.every(p=>['p1','p2'].includes(p.id))&&db.suppliers.every(s=>s.id==='s1')){db.products=[];db.suppliers=[];}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast(T('স্টোরেজ পূর্ণ। ছবির সাইজ কমান বা ব্যাকআপ নিন।','Storage full. Reduce image size or export backup.'))}}function audit(action,ref,details=''){const actor=currentFirebaseUser?.email||currentFirebaseUser?.displayName||'Owner (Local)';db.audit.unshift({id:uid(),at:new Date().toISOString(),user:actor,action,ref,details});db.audit=db.audit.slice(0,500)}function toast(s){let t=$('#toast');t.textContent=s;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),2600)}function dateFmt(d){return d?new Date(d+'T00:00:00').toLocaleDateString(lang==='bn'?'bn-BD':'en-GB'):'—'}
 function productStock(p){return (p.variants&&p.variants.length)?p.variants.reduce((a,v)=>a+num(v.stock),0):num(p.stock)}
 function productAvgCost(p){if(p.variants&&p.variants.length){let totQty=p.variants.reduce((a,v)=>a+num(v.stock),0);let totVal=p.variants.reduce((a,v)=>a+num(v.stock)*num(v.avgCost),0);return totQty?totVal/totQty:(p.variants.reduce((a,v)=>a+num(v.avgCost),0)/p.variants.length)}return num(p.avgCost)}
 function productMinStock(p){return (p.variants&&p.variants.length)?Math.min(...p.variants.map(v=>num(v.minStock??2))):num(p.minStock??2)}
@@ -11,7 +17,9 @@ function getV(id){if(String(id||'').startsWith('prod:')){let pid=id.slice(5);let
 function getP(vid){if(String(vid||'').startsWith('prod:'))return db.products.find(x=>x.id===vid.slice(5));return db.products.find(p=>p.variants.some(v=>v.id===vid))}
 function stockQty(){return db.products.reduce((s,p)=>s+productStock(p),0)}
 function stockValue(){return db.products.reduce((s,p)=>s+(productStock(p)*productAvgCost(p)),0)}
-function saleTotal(){return db.sales.reduce((s,x)=>s+x.net,0)-db.returns.filter(x=>x.type==='sale').reduce((s,x)=>s+x.amount,0)}function cogs(){return db.sales.reduce((s,x)=>s+x.cogs,0)-db.returns.filter(x=>x.type==='sale'&&x.restock).reduce((s,x)=>s+x.cost,0)}function gross(){return saleTotal()-cogs()}function expenseTotal(){return db.expenses.reduce((s,x)=>s+x.amount,0)}function supplierDue(sid){let pur=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.total,0),paid=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.paid,0)+db.supplierPayments.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.amount,0),ret=db.returns.filter(x=>x.type==='purchase'&&x.supplierId===sid).reduce((a,x)=>a+x.amount,0);let s=db.suppliers.find(x=>x.id===sid);return num(s?.openingDue)+pur-paid-ret}function labels(){return {dashboard:['ড্যাশবোর্ড','Dashboard'],products:['পণ্য ব্যবস্থাপনা','Products'],purchases:['ক্রয় ব্যবস্থাপনা','Purchases'],suppliers:['সাপ্লায়ার লেজার','Suppliers'],sales:['বিক্রয় ব্যবস্থাপনা','Sales'],returns:['রিটার্ন ও এক্সচেঞ্জ','Returns & Exchanges'],expenses:['খরচ','Expenses'],reports:['রিপোর্ট','Reports'],users:['ইউজার ও পারমিশন','Users & Permissions'],settings:['সেটিংস ও ব্যাকআপ','Settings & Backup']}}
+function saleTotal(){return db.sales.reduce((s,x)=>s+x.net,0)-db.returns.filter(x=>x.type==='sale').reduce((s,x)=>s+x.amount,0)}function cogs(){return db.sales.reduce((s,x)=>s+x.cogs,0)-db.returns.filter(x=>x.type==='sale'&&x.restock).reduce((s,x)=>s+x.cost,0)}function gross(){return saleTotal()-cogs()}function expenseTotal(){return db.expenses.reduce((s,x)=>s+x.amount,0)}function supplierDue(sid){let pur=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.total,0),paid=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.paid,0)+db.supplierPayments.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.amount,0),ret=db.returns.filter(x=>x.type==='purchase'&&x.supplierId===sid).reduce((a,x)=>a+x.amount,0);let s=db.suppliers.find(x=>x.id===sid);return num(s?.openingDue)+pur-paid-ret}
+function labels(){return {dashboard:['ড্যাশবোর্ড','Dashboard'],products:['পণ্য ব্যবস্থাপনা','Products'],purchases:['ক্রয় ব্যবস্থাপনা','Purchases'],suppliers:['সাপ্লায়ার লেজার','Suppliers'],sales:['বিক্রয় ব্যবস্থাপনা','Sales'],returns:['রিটার্ন ও এক্সচেঞ্জ','Returns & Exchanges'],expenses:['খরচ','Expenses'],reports:['রিপোর্ট','Reports'],users:['ইউজার ও পারমিশন','Users & Permissions'],settings:['সেটিংস ও ব্যাকআপ','Settings & Backup']}}
+function moduleLabel(key){const L=labels()[key];return Array.isArray(L)?(L[lang==='bn'?0:1]||L[0]):key}
 function pageHead(title,sub,btn='',id='',extraBtns=''){return `<div class="page-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h1>${title}</h1><div class="sub">${sub||''}</div></div><div class="quick-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;margin-top:0;">${extraBtns}${btn?`<button class="btn" id="${id}" style="white-space:nowrap;">${btn}</button>`:''}</div></div>`}function stat(label,value,note=''){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td class="empty" colspan="${headers.length}">${T('এখনো কোনো তথ্য নেই','No records yet')}</td></tr>`}</tbody></table></div>`}function modal(title,body,saveFn,saveLabel){$('#modalRoot').innerHTML=`<div class="modal-backdrop" id="backdrop"><div class="modal"><div class="modal-head"><h2>${title}</h2><button class="close" type="button" id="closeModal">×</button></div><form id="modalForm">${body}<div class="modal-foot"><button type="button" class="btn secondary" id="cancelModal">${T('বাতিল','Cancel')}</button><button class="btn" type="submit">${saveLabel||T('সংরক্ষণ করুন','Save')}</button></div></form></div></div>`;const close=()=>$('#modalRoot').innerHTML='';$('#closeModal').onclick=$('#cancelModal').onclick=close;$('#backdrop').addEventListener('click',e=>{if(e.target.id==='backdrop')close()});$('#modalForm').addEventListener('click',e=>{let rm=e.target.closest('.remove-line');if(rm)rm.closest('.variant-row,.line-row')?.remove()});$('#modalForm').onsubmit=e=>{e.preventDefault();try{saveFn(new FormData(e.currentTarget));save();audit('Save: '+title);close();render();toast(T('সংরক্ষণ হয়েছে','Saved successfully'))}catch(err){toast(err.message||T('তথ্য যাচাই করুন','Please check the information'))}}}function fld(label,name,type='text',value='',required=true,extra=''){return `<div class="field-wrap"><label>${label}${required?' *':''}</label><input class="field" name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></div>`}function sel(label,name,opts,value=''){return `<div class="field-wrap"><label>${label} *</label><select name="${name}" required>${opts.map(o=>`<option value="${esc(o.value)}" ${o.value===value?'selected':''}>${esc(o.label)}</option>`).join('')}</select></div>`}function full(label,name,value=''){return `<div class="field-wrap full"><label>${label}</label><textarea name="${name}" rows="2">${esc(value)}</textarea></div>`}
 function variantOptions(){
  let list=[];
@@ -127,30 +135,274 @@ function reports(){
    }
  });
  return pageHead(T('রিপোর্ট','Reports'),T('স্টক, বিক্রয়, ক্রয়, লাভ-ক্ষতি ও CSV এক্সপোর্ট','Stock, sales, purchases, profit & loss and CSV export'))+`<div class="stats">${stat(T('নেট বিক্রয়','Net sales'),money(saleTotal()))}${stat(T('বিক্রিত পণ্যের খরচ','COGS'),money(cogs()))}${stat(T('গ্রস লাভ','Gross profit'),money(gross()))}${stat(T('নেট লাভ','Net profit'),money(net))}</div><div class="grid-2"><div class="panel"><h3>${T('লাভ-ক্ষতির হিসাব','Profit & loss')}</h3><div class="summary-row"><span>${T('নেট বিক্রয়','Net sales')}</span><b>${money(saleTotal())}</b></div><div class="summary-row"><span>${T('বিক্রিত পণ্যের খরচ (COGS)','Cost of goods sold')}</span><b>${money(cogs())}</b></div><div class="summary-row"><span>${T('গ্রস লাভ','Gross profit')}</span><b>${money(gross())}</b></div><div class="summary-row"><span>${T('পরিচালন খরচ','Operating expenses')}</span><b>${money(expenseTotal())}</b></div><div class="summary-row"><b>${T('নেট লাভ','Net profit')}</b><b>${money(net)}</b></div></div><div class="panel"><h3>${T('রিপোর্ট এক্সপোর্ট','Export reports')}</h3><div class="quick-actions"><button class="btn" id="exportSales">${T('বিক্রয় CSV','Sales CSV')}</button><button class="btn secondary" id="exportStock">${T('স্টক CSV','Stock CSV')}</button><button class="btn secondary" id="exportLedger">${T('সাপ্লায়ার CSV','Supplier CSV')}</button></div></div></div><div class="panel"><h3>${T('বর্তমান স্টক মূল্যায়ন','Current stock valuation')}</h3>${table([T('পণ্য','Product'),T('ভ্যারিয়েন্ট','Variant'),T('স্টক','Stock'),T('গড় ক্রয়মূল্য','Avg cost'),T('স্টক মূল্য','Stock value')],rows.join(''))}</div>`}
-function users(){return pageHead(T('ইউজার ও পারমিশন','Users & permissions'),T('লোকাল ডেমোতে role/permission UI; নিরাপদ multi-user control Firebase backend-এ করতে হবে','Local role demo; secure multi-user enforcement requires Firebase backend'),'+ '+T('ইউজার যোগ','Add user'),'addUser')+`<div class="notice">${T('এই লোকাল সংস্করণের ইউজার পারমিশন কেবল UI-তে প্রদর্শিত হয়; এটি নিরাপত্তা নিয়ন্ত্রণ নয়। Firebase Authentication ও server-side security rules যুক্ত না হওয়া পর্যন্ত বাস্তব ইউজার অ্যাকাউন্ট ব্যবহার করবেন না।','Local permissions are UI-only and not a security boundary. Do not use real accounts until Firebase Authentication and server-side security rules are implemented.')}</div><div class="panel" style="margin-top:14px">${table([T('নাম','Name'),T('ইমেইল','Email'),T('রোল','Role'),T('অবস্থা','Status'),T('কাজ','Action')],db.users.map(u=>`<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${u.active?T('সক্রিয়','Active'):T('বন্ধ','Disabled')}</td><td>${u.id==='u1'||String(u.email||'').toLowerCase()==='owner@ilmaya.local'?'<span class="muted mini">—</span>':`<button type="button" class="icon-btn" data-user-delete="${u.id}" title="${T('মুছুন','Delete')}">🗑</button>`}</td></tr>`).join(''))}</div>`}
-function userForm(){modal(T('ইউজার যোগ','Add user'),`<div class="form-grid">${fld(T('নাম','Name'),'name')}${fld('Email','email','email')}${sel(T('রোল','Role'),'role',[{value:'Manager',label:'Manager'},{value:'Seller',label:'Seller'}])}</div>`,fd=>{if(db.users.some(u=>u.email.toLowerCase()===fd.get('email').toLowerCase()))throw Error('Email already exists');db.users.push({id:uid(),name:fd.get('name'),email:fd.get('email'),role:fd.get('role'),active:true,permissions:fd.get('role')==='Manager'?['products','purchases','suppliers','sales','returns','expenses','reports']:['sales']})})}
+
+function formatPermBadges(u){
+  if(u.role==='Owner'||(Array.isArray(u.permissions)&&u.permissions.includes('*'))){
+    return `<span class="perm-tag">${T('সব মডিউল (Owner)','All Modules (Owner)')}</span>`;
+  }
+  const perms=Array.isArray(u.permissions)?u.permissions:[];
+  if(!perms.length)return `<span class="muted mini">${T('কোনো পারমিশন নেই','No permissions')}</span>`;
+  return perms.map(k=>`<span class="perm-tag">${esc(moduleLabel(k))}</span>`).join('');
+}
+
+function users(){
+  const canManage=isOwnerUser();
+  const rows=db.users.map(u=>{
+    const isMainOwner=u.id==='u1'||OWNER_EMAILS.includes(String(u.email||'').trim().toLowerCase());
+    return `<tr>
+      <td><b>${esc(u.name)}</b></td>
+      <td>${esc(u.email)}</td>
+      <td><span class="role-pill">${esc(u.role||'Seller')}</span></td>
+      <td><div class="perm-tags">${formatPermBadges(u)}</div></td>
+      <td>${u.active!==false?`<span style="color:#28734b;font-weight:600">${T('সক্রিয়','Active')}</span>`:`<span style="color:#b42318;font-weight:600">${T('বন্ধ','Disabled')}</span>`}</td>
+      <td>
+        <div class="actions">
+          ${canManage?`<button type="button" class="btn secondary" style="min-height:32px;padding:4px 10px;font-size:12px" data-user-edit="${u.id}">${T('পারমিশন এডিট','Permissions')}</button>`:''}
+          ${(canManage&&!isMainOwner)?`<button type="button" class="icon-btn" data-user-delete="${u.id}" title="${T('মুছুন','Delete')}">🗑</button>`:(!canManage?'<span class="muted mini">—</span>':'')}
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+  return pageHead(T('ইউজার ও পারমিশন','Users & permissions'),T('নতুন অ্যাকাউন্ট খুললে এখানে যুক্ত হয়; এখান থেকেই রোল ও মডিউল পারমিশন দিন','New signups appear here; assign roles and module permissions right here'),canManage?('+ '+T('ইউজার যোগ','Add user')):'',canManage?'addUser':'')+
+  `<div class="notice"><b>${T('ম্যানেজার বা সেলার যেভাবে লগিন করবে:','How a Manager or Seller logs in:')}</b> ${T('তারা সাইনআপের সময় যে ইমেইল ও পাসওয়ার্ড দিয়েছে তা দিয়ে লগিন করলে আপনি যে মডিউলগুলোর পারমিশন দিয়েছেন কেবল সেগুলোই দেখতে ও ব্যবহার করতে পারবে।','They log in with their registered email and password and can only access the modules you permit.')}</div>
+  <div class="panel" style="margin-top:14px">${table([T('নাম','Name'),T('ইমেইল','Email'),T('রোল','Role'),T('অনুমোদিত মডিউল','Allowed modules'),T('অবস্থা','Status'),T('কাজ','Action')],rows)}</div>`;
+}
+
+function permCheckboxesHtml(selectedPerms=[],role='Seller'){
+  const isAll=role==='Owner'||selectedPerms.includes('*');
+  return `<div class="perm-grid">${ALL_MODULES.map(key=>{
+    const checked=isAll||selectedPerms.includes(key);
+    return `<label class="perm-chip"><input type="checkbox" name="perms" value="${key}" ${checked?'checked':''} ${role==='Owner'?'disabled':''}><span>${esc(moduleLabel(key))}</span></label>`;
+  }).join('')}</div>`;
+}
+
+function userForm(existing=null){
+  const isEdit=!!existing;
+  const curRole=existing?.role||'Seller';
+  const curPerms=Array.isArray(existing?.permissions)?existing.permissions:DEFAULT_ROLE_PERMS[curRole]||['sales'];
+  const isActive=existing?existing.active!==false:true;
+  modal(
+    isEdit?T('ইউজার রোল ও পারমিশন সম্পাদনা','Edit user role & permissions'):T('নতুন ইউজার যোগ','Add user'),
+    `<div class="form-grid">
+      ${fld(T('নাম','Name'),'name','text',existing?.name||'')}
+      ${fld('Email','email','email',existing?.email||'',true,isEdit?'readonly':'')}
+      ${sel(T('রোল','Role'),'role',[
+        {value:'Seller',label:'Seller'},
+        {value:'Manager',label:'Manager'},
+        {value:'Owner',label:'Owner'}
+      ],curRole)}
+      ${sel(T('অবস্থা','Status'),'active',[
+        {value:'yes',label:T('সক্রিয়','Active')},
+        {value:'no',label:T('বন্ধ','Disabled')}
+      ],isActive?'yes':'no')}
+    </div>
+    <div class="field-wrap" style="margin-top:14px">
+      <label>${T('কোন কোন পেজ/মডিউলে ঢুকতে পারবে তা ঠিক করুন','Select allowed modules')}</label>
+      <div class="quick-actions" style="margin:6px 0 4px">
+        <button type="button" class="btn secondary" id="presetSeller" style="min-height:30px;padding:4px 10px;font-size:12px">Seller Preset</button>
+        <button type="button" class="btn secondary" id="presetManager" style="min-height:30px;padding:4px 10px;font-size:12px">Manager Preset</button>
+        <button type="button" class="btn secondary" id="presetAll" style="min-height:30px;padding:4px 10px;font-size:12px">${T('সব নির্বাচন','Select All')}</button>
+        <button type="button" class="btn secondary" id="presetNone" style="min-height:30px;padding:4px 10px;font-size:12px">${T('সব বাদ','Clear All')}</button>
+      </div>
+      <div id="permBoxWrap">${permCheckboxesHtml(curPerms,curRole)}</div>
+    </div>`,
+    fd=>{
+      if(!isOwnerUser())throw Error(T('শুধু Owner পারমিশন পরিবর্তন করতে পারবেন','Only Owner can manage users & permissions'));
+      const name=String(fd.get('name')||'').trim();
+      const email=String(fd.get('email')||'').trim().toLowerCase();
+      const role=fd.get('role')||'Seller';
+      const active=fd.get('active')==='yes';
+      if(!name||!email)throw Error(T('নাম ও ইমেইল আবশ্যক','Name and email are required'));
+      if(!isEdit&&db.users.some(u=>String(u.email||'').trim().toLowerCase()===email)){
+        throw Error(T('এই ইমেইল আগে থেকেই তালিকায় আছে','This email already exists'));
+      }
+      const checkedPerms=[...$('#modalForm').querySelectorAll('input[name=perms]:checked')].map(c=>c.value);
+      const permissions=role==='Owner'?['*']:checkedPerms;
+      if(isEdit){
+        existing.name=name;
+        existing.role=role;
+        existing.active=active;
+        existing.permissions=permissions;
+      }else{
+        db.users.push({id:uid(),name,email,role,active,permissions});
+      }
+    },
+    isEdit?T('পারমিশন সংরক্ষণ','Save permissions'):T('সংরক্ষণ করুন','Save')
+  );
+
+  const applyPreset=(list)=>{
+    const roleVal=$('#modalForm [name=role]').value;
+    if(roleVal==='Owner')return;
+    $('#modalForm').querySelectorAll('input[name=perms]').forEach(cb=>{
+      cb.checked=list.includes('*')||list.includes(cb.value);
+    });
+  };
+  const roleSel=$('#modalForm [name=role]');
+  roleSel.onchange=()=>{
+    const r=roleSel.value;
+    const preset=DEFAULT_ROLE_PERMS[r]||['sales'];
+    $('#permBoxWrap').innerHTML=permCheckboxesHtml(preset,r);
+  };
+  $('#presetSeller').onclick=()=>{roleSel.value='Seller';$('#permBoxWrap').innerHTML=permCheckboxesHtml(DEFAULT_ROLE_PERMS.Seller,'Seller');};
+  $('#presetManager').onclick=()=>{roleSel.value='Manager';$('#permBoxWrap').innerHTML=permCheckboxesHtml(DEFAULT_ROLE_PERMS.Manager,'Manager');};
+  $('#presetAll').onclick=()=>applyPreset(['*']);
+  $('#presetNone').onclick=()=>applyPreset([]);
+}
+
 function settings(){return pageHead(T('সেটিংস ও ব্যাকআপ','Settings & backup'),T('ব্যবসার নাম, ডেটা ব্যাকআপ ও অ্যাক্টিভিটি লগ','Business settings, data backup and audit trail'))+`<div class="grid-2"><div class="panel"><h3>${T('ব্যবসার তথ্য','Business information')}</h3><div class="summary-row"><span>${T('ব্র্যান্ড','Brand')}</span><b>ILMAYA — FASHION</b></div><div class="summary-row"><span>${T('মুদ্রা','Currency')}</span><b>BDT (৳)</b></div><div class="summary-row"><span>${T('ডেটা সংরক্ষণ','Storage')}</span><b>${T('এই ব্রাউজার','This browser')}</b></div><p class="mini">${T('একই ডিভাইস/ব্রাউজারে ডেটা থাকে। অন্য ডিভাইসে স্বয়ংক্রিয়ভাবে যাবে না।','Data stays in this browser and does not sync to other devices.')}</p><div class="quick-actions"><button class="btn" id="backup">${T('ব্যাকআপ ডাউনলোড','Download backup')}</button><label class="btn secondary" for="restoreFile">${T('ব্যাকআপ রিস্টোর','Restore backup')}</label><input id="restoreFile" type="file" accept="application/json" hidden></div></div><div class="panel"><h3>${T('অ্যাক্টিভিটি লগ','Activity log')}</h3>${table([T('সময়','Time'),T('ইউজার','User'),T('কাজ','Action'),T('বিবরণ','Details')],db.audit.slice(0,12).map(a=>`<tr><td>${new Date(a.at).toLocaleString()}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td><td>${esc(a.details)}</td></tr>`).join(''))}</div></div><div class="panel"><h3>${T('ডেমো ডেটা','Demo data')}</h3><button class="btn danger" id="resetData">${T('সব ডেটা রিসেট করুন','Reset all data')}</button></div>`}
 function adjustStock(vid){let v=getV(vid),p=getP(vid);let label=v.color||v.size?`${esc(p.name)} · ${esc(v.color)}/${esc(v.size)}`:esc(p.name);modal(T('স্টক সমন্বয়','Stock adjustment'),`<p><b>${label}</b> · ${T('বর্তমান স্টক','Current stock')}: ${num(v.stock)}</p><div class="form-grid">${sel(T('ধরন','Type'),'type',[{value:'add',label:T('স্টক যোগ','Add stock')},{value:'remove',label:T('স্টক কমানো','Remove stock')}])}${fld(T('পরিমাণ','Quantity'),'qty','number',1,true,'min="1" step="1"')}${full(T('কারণ','Reason'),'reason')}</div>`,fd=>{let q=Math.floor(num(fd.get('qty'))),delta=fd.get('type')==='add'?q:-q;if(!q||num(v.stock)+delta<0)throw Error('Invalid stock adjustment');v.stock=num(v.stock)+delta;db.movements.push({id:uid(),type:'adjustment',variantId:vid,qty:delta,date:today(),ref:fd.get('reason')})})}
 function exportCSV(name,rows){let csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\n'),a=document.createElement('a'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}function backup(){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=url;a.download='ilmaya-backup-'+today()+'.json';a.click();URL.revokeObjectURL(url)}
-function render(){if(!isAuthorizedStaff){applyAccessMode();return;}const L=labels(),idx=lang==='bn'?0:1;const title=L[page];$('#pageTitle').textContent=Array.isArray(title)?(title[idx]||title[0]||'ILMAYA'):'ILMAYA';$('#today').textContent=dateFmt(today());document.querySelectorAll('.nav').forEach(n=>{const key=n.dataset.page,items=L[key];n.classList.toggle('active',key===page);const sp=n.querySelector('span');if(sp&&Array.isArray(items))sp.textContent=items[idx]||items[0]||key||''});const offlineEl=document.querySelector('[data-i=offline]');if(offlineEl)offlineEl.textContent=T('অফলাইন-রেডি','Offline-ready');const views={dashboard,products,suppliers,purchases,sales,returns,expenses:expensesPage,reports,users,settings};if(typeof views[page]!=='function')page='dashboard';const content=views[page]();$('#pageContent').innerHTML=content;wire()}
-function wire(){const on=(id,fn)=>{let e=$(id);if(e)e.onclick=fn};on('#addProduct',()=>productForm());on('#productsTopSaleBtn',()=>saleForm());on('#addSupplier',()=>supplierForm());on('#addPurchase',()=>purchaseForm());on('#addSale',()=>saleForm());$('#pageContent').querySelectorAll('[data-open-purchase]').forEach(b=>b.addEventListener('click',()=>purchaseForm()));$('#pageContent').querySelectorAll('[data-open-sale]').forEach(b=>b.addEventListener('click',()=>saleForm()));on('#addExpense',()=>expenseForm());on('#addReturn',()=>returnForm());on('#addUser',()=>userForm());on('#exportSales',()=>exportCSV('ilmaya-sales.csv',[['Invoice','Date','Product','Variant','Qty','Sales','COGS','Profit'],...db.sales.map(s=>[s.invoice,s.date,s.productName,s.variantName,s.qty,s.net,s.cogs,s.net-s.cogs])]));on('#exportStock',()=>exportCSV('ilmaya-stock.csv',[['Product','Color','Size','SKU','Stock','Average cost','Value'],...allVariants().map(v=>[v.product.name,v.color,v.size,v.sku,v.stock,v.avgCost,v.stock*v.avgCost])]));on('#exportLedger',()=>exportCSV('ilmaya-suppliers.csv',[['Supplier','Phone','Due'],...db.suppliers.map(s=>[s.name,s.phone,supplierDue(s.id)])]));on('#backup',backup);on('#resetData',()=>{if(confirm(T('সব লোকাল ডেটা মুছে ডেমো ডেটা ফিরিয়ে আনবেন?','Delete all local data and restore demo data?'))){db=seed();save();render();toast(T('রিসেট হয়েছে','Reset complete'))}});$('#pageContent').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));$('#pageContent').querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct)));$('#pageContent').querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{if(!isOwnerUser()){toast(T('শুধু Owner পণ্য ডিলিট করতে পারবেন','Only Owner can delete products'));return;}let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&(l.variantId==='prod:'+p.id||p.variants.some(v=>v.id===l.variantId))))||db.sales.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()});$('#pageContent').querySelectorAll('[data-purchase-detail]').forEach(b=>b.onclick=()=>purchaseDetail(b.dataset.purchaseDetail));$('#pageContent').querySelectorAll('[data-sale-detail]').forEach(b=>b.onclick=()=>saleDetail(b.dataset.saleDetail));$('#pageContent').querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));$('#pageContent').querySelectorAll('[data-supplier-edit]').forEach(b=>b.onclick=()=>supplierForm(db.suppliers.find(s=>s.id===b.dataset.supplierEdit)));$('#pageContent').querySelectorAll('[data-supplier-pay]').forEach(b=>b.onclick=()=>supplierPay(db.suppliers.find(s=>s.id===b.dataset.supplierPay)));$('#pageContent').querySelectorAll('[data-supplier-ledger]').forEach(b=>b.onclick=()=>supplierLedger(db.suppliers.find(s=>s.id===b.dataset.supplierLedger)));$('#pageContent').querySelectorAll('[data-sale-return]').forEach(b=>b.onclick=()=>returnForm(b.dataset.saleReturn));$('#pageContent').querySelectorAll('[data-expense-delete]').forEach(b=>b.onclick=()=>{if(confirm(T('এই খরচ মুছবেন?','Delete this expense?'))){db.expenses=db.expenses.filter(x=>x.id!==b.dataset.expenseDelete);save();render()}});$('#pageContent').querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=()=>{const id=b.dataset.userDelete;const u=db.users.find(x=>x.id===id);if(!u)return;if(u.id==='u1'||String(u.email||'').toLowerCase()==='owner@ilmaya.local'){toast(T('Owner অ্যাকাউন্ট ডিলিট করা যাবে না','Owner account cannot be deleted'));return;}if(confirm(T(`"${u.name}" (${u.email}) ইউজারটি মুছে ফেলবেন?`,`Delete user "${u.name}" (${u.email})?`))){db.users=db.users.filter(x=>x.id!==id);save();audit('Delete user',u.email,u.name);render();toast(T('ইউজার মুছে ফেলা হয়েছে','User deleted'))}});let q=$('#productSearch'),f=$('#productFilter');if(q)q.oninput=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };if(f)f.onchange=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };$('#pageContent').querySelectorAll('.remove-line').forEach(b=>b.onclick=()=>b.closest('.variant-row,.line-row').remove());let restore=$('#restoreFile');if(restore)restore.onchange=async()=>{let file=restore.files[0];if(!file)return;try{let data=JSON.parse(await file.text());if(!data.products||!data.suppliers)throw Error('Invalid backup');if(confirm(T('বর্তমান ডেটা ব্যাকআপ দিয়ে প্রতিস্থাপন করবেন?','Replace current data with backup?'))){db=data;save();render();toast(T('ব্যাকআপ রিস্টোর হয়েছে','Backup restored'))}}catch(e){toast(T('ব্যাকআপ ফাইলটি সঠিক নয়','Invalid backup file'))}}}
-function bindProductActions(){ $('#productTable')?.querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct))); $('#productTable')?.querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust)); $('#productTable')?.querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{if(!isOwnerUser()){toast(T('শুধু Owner পণ্য ডিলিট করতে পারবেন','Only Owner can delete products'));return;}let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&(l.variantId==='prod:'+p.id||p.variants.some(v=>v.id===l.variantId))))||db.sales.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()}); }
-function go(p){page=p;$('.sidebar').classList.remove('open');render()}$('#sideNav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});$('#langBtn').onclick=()=>{lang=lang==='bn'?'en':'bn';$('#langBtn').textContent=lang==='bn'?'EN':'বাং';render()};$('#menuBtn').onclick=()=>$('.sidebar').classList.toggle('open');document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalRoot').innerHTML=''});
+
 const OWNER_EMAILS=['myahyabd20@gmail.com','owner@ilmaya.local'];
 let currentFirebaseUser=null;
 let isAuthorizedStaff=false;
 
 function isOwnerUser(user=currentFirebaseUser){
   if(!user||!user.email)return false;
-  return OWNER_EMAILS.includes(user.email.trim().toLowerCase());
+  const email=user.email.trim().toLowerCase();
+  if(OWNER_EMAILS.includes(email))return true;
+  const rec=(db.users||[]).find(u=>u.active!==false && String(u.email||'').trim().toLowerCase()===email);
+  return Boolean(rec && rec.role==='Owner');
+}
+
+function getUserRecord(user=currentFirebaseUser){
+  if(!user||!user.email)return null;
+  const email=user.email.trim().toLowerCase();
+  if(OWNER_EMAILS.includes(email)){
+    return {name:user.displayName||'Owner',email,role:'Owner',active:true,permissions:['*']};
+  }
+  return (db.users||[]).find(u=>u.active!==false && String(u.email||'').trim().toLowerCase()===email)||null;
+}
+
+function allowedModules(user=currentFirebaseUser){
+  const rec=getUserRecord(user);
+  if(!rec||rec.active===false)return [];
+  if(rec.role==='Owner'||(Array.isArray(rec.permissions)&&rec.permissions.includes('*'))){
+    return [...ALL_MODULES];
+  }
+  return Array.isArray(rec.permissions)?rec.permissions.filter(m=>ALL_MODULES.includes(m)):[];
+}
+
+function hasModulePermission(modKey,user=currentFirebaseUser){
+  return allowedModules(user).includes(modKey);
+}
+
+function ensureSignupUserInDb(user,explicitName=''){
+  if(!user||!user.email)return;
+  const email=user.email.trim().toLowerCase();
+  const isOwner=OWNER_EMAILS.includes(email);
+  let rec=(db.users||[]).find(u=>String(u.email||'').trim().toLowerCase()===email);
+  const displayName=(explicitName||user.displayName||email.split('@')[0]||'User').trim();
+  if(!rec){
+    db.users.push({
+      id:uid(),
+      name:displayName,
+      email,
+      role:isOwner?'Owner':'Seller',
+      active:true,
+      permissions:isOwner?['*']:[...DEFAULT_ROLE_PERMS.Seller]
+    });
+    save();
+    audit('New user registered',email,`Role: ${isOwner?'Owner':'Seller'}`);
+  }else if(displayName && (!rec.name || rec.name===email.split('@')[0])){
+    rec.name=displayName;
+    save();
+  }
 }
 
 function checkUserAuthorized(user){
-  if(!user||!user.email)return false;
-  const email=user.email.trim().toLowerCase();
-  if(OWNER_EMAILS.includes(email))return true;
-  return (db.users||[]).some(u=>u.active!==false && String(u.email||'').trim().toLowerCase()===email);
+  return allowedModules(user).length>0;
 }
+
+function syncNavByPermissions(){
+  const allowed=allowedModules();
+  document.querySelectorAll('.nav').forEach(n=>{
+    const key=n.dataset.page;
+    n.style.display=allowed.includes(key)?'':'none';
+  });
+  if(allowed.length && !allowed.includes(page)){
+    page=allowed[0];
+  }
+}
+
+function render(){
+  if(!isAuthorizedStaff){applyAccessMode();return;}
+  syncNavByPermissions();
+  const L=labels(),idx=lang==='bn'?0:1;
+  const title=L[page];
+  $('#pageTitle').textContent=Array.isArray(title)?(title[idx]||title[0]||'ILMAYA'):'ILMAYA';
+  $('#today').textContent=dateFmt(today());
+  document.querySelectorAll('.nav').forEach(n=>{
+    const key=n.dataset.page,items=L[key];
+    n.classList.toggle('active',key===page);
+    const sp=n.querySelector('span');
+    if(sp&&Array.isArray(items))sp.textContent=items[idx]||items[0]||key||''
+  });
+  const offlineEl=document.querySelector('[data-i=offline]');
+  if(offlineEl)offlineEl.textContent=T('অফলাইন-রেডি','Offline-ready');
+  const views={dashboard,products,suppliers,purchases,sales,returns,expenses:expensesPage,reports,users,settings};
+  if(typeof views[page]!=='function'||!hasModulePermission(page)){
+    page=allowedModules()[0]||'sales';
+  }
+  const content=views[page]();
+  $('#pageContent').innerHTML=content;
+  wire();
+}
+
+function wire(){
+  const on=(id,fn)=>{let e=$(id);if(e)e.onclick=fn};
+  on('#addProduct',()=>productForm());
+  on('#productsTopSaleBtn',()=>saleForm());
+  on('#addSupplier',()=>supplierForm());
+  on('#addPurchase',()=>purchaseForm());
+  on('#addSale',()=>saleForm());
+  $('#pageContent').querySelectorAll('[data-open-purchase]').forEach(b=>b.addEventListener('click',()=>purchaseForm()));
+  $('#pageContent').querySelectorAll('[data-open-sale]').forEach(b=>b.addEventListener('click',()=>saleForm()));
+  on('#addExpense',()=>expenseForm());
+  on('#addReturn',()=>returnForm());
+  on('#addUser',()=>{
+    if(!isOwnerUser()){toast(T('শুধু Owner নতুন ইউজার যোগ করতে পারবেন','Only Owner can add users'));return;}
+    userForm();
+  });
+  $('#pageContent').querySelectorAll('[data-user-edit]').forEach(b=>b.onclick=()=>{
+    if(!isOwnerUser()){toast(T('শুধু Owner পারমিশন পরিবর্তন করতে পারবেন','Only Owner can edit permissions'));return;}
+    const u=db.users.find(x=>x.id===b.dataset.userEdit);
+    if(u)userForm(u);
+  });
+  on('#exportSales',()=>exportCSV('ilmaya-sales.csv',[['Invoice','Date','Product','Variant','Qty','Sales','COGS','Profit'],...db.sales.map(s=>[s.invoice,s.date,s.productName,s.variantName,s.qty,s.net,s.cogs,s.net-s.cogs])]));
+  on('#exportStock',()=>exportCSV('ilmaya-stock.csv',[['Product','Color','Size','SKU','Stock','Average cost','Value'],...allVariants().map(v=>[v.product.name,v.color,v.size,v.sku,v.stock,v.avgCost,v.stock*v.avgCost])]));
+  on('#exportLedger',()=>exportCSV('ilmaya-suppliers.csv',[['Supplier','Phone','Due'],...db.suppliers.map(s=>[s.name,s.phone,supplierDue(s.id)])]));
+  on('#backup',backup);
+  on('#resetData',()=>{if(confirm(T('সব লোকাল ডেটা মুছে ডেমো ডেটা ফিরিয়ে আনবেন?','Delete all local data and restore demo data?'))){db=seed();save();render();toast(T('রিসেট হয়েছে','Reset complete'))}});
+  $('#pageContent').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+  $('#pageContent').querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct)));
+  $('#pageContent').querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{if(!isOwnerUser()){toast(T('শুধু Owner পণ্য ডিলিট করতে পারবেন','Only Owner can delete products'));return;}let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&(l.variantId==='prod:'+p.id||p.variants.some(v=>v.id===l.variantId))))||db.sales.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()});
+  $('#pageContent').querySelectorAll('[data-purchase-detail]').forEach(b=>b.onclick=()=>purchaseDetail(b.dataset.purchaseDetail));
+  $('#pageContent').querySelectorAll('[data-sale-detail]').forEach(b=>b.onclick=()=>saleDetail(b.dataset.saleDetail));
+  $('#pageContent').querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));
+  $('#pageContent').querySelectorAll('[data-supplier-edit]').forEach(b=>b.onclick=()=>supplierForm(db.suppliers.find(s=>s.id===b.dataset.supplierEdit)));
+  $('#pageContent').querySelectorAll('[data-supplier-pay]').forEach(b=>b.onclick=()=>supplierPay(db.suppliers.find(s=>s.id===b.dataset.supplierPay)));
+  $('#pageContent').querySelectorAll('[data-supplier-ledger]').forEach(b=>b.onclick=()=>supplierLedger(db.suppliers.find(s=>s.id===b.dataset.supplierLedger)));
+  $('#pageContent').querySelectorAll('[data-sale-return]').forEach(b=>b.onclick=()=>returnForm(b.dataset.saleReturn));
+  $('#pageContent').querySelectorAll('[data-expense-delete]').forEach(b=>b.onclick=()=>{if(confirm(T('এই খরচ মুছবেন?','Delete this expense?'))){db.expenses=db.expenses.filter(x=>x.id!==b.dataset.expenseDelete);save();render()}});
+  $('#pageContent').querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=()=>{if(!isOwnerUser()){toast(T('শুধু Owner ইউজার ডিলিট করতে পারবেন','Only Owner can delete users'));return;}const id=b.dataset.userDelete;const u=db.users.find(x=>x.id===id);if(!u)return;if(u.id==='u1'||OWNER_EMAILS.includes(String(u.email||'').trim().toLowerCase())){toast(T('Owner অ্যাকাউন্ট ডিলিট করা যাবে না','Owner account cannot be deleted'));return;}if(confirm(T(`"${u.name}" (${u.email}) ইউজারটি মুছে ফেলবেন?`,`Delete user "${u.name}" (${u.email})?`))){db.users=db.users.filter(x=>x.id!==id);save();audit('Delete user',u.email,u.name);render();toast(T('ইউজার মুছে ফেলা হয়েছে','User deleted'))}});
+  let q=$('#productSearch'),f=$('#productFilter');
+  if(q)q.oninput=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };
+  if(f)f.onchange=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };
+  $('#pageContent').querySelectorAll('.remove-line').forEach(b=>b.onclick=()=>b.closest('.variant-row,.line-row').remove());
+  let restore=$('#restoreFile');
+  if(restore)restore.onchange=async()=>{let file=restore.files[0];if(!file)return;try{let data=JSON.parse(await file.text());if(!data.products||!data.suppliers)throw Error('Invalid backup');if(confirm(T('বর্তমান ডেটা ব্যাকআপ দিয়ে প্রতিস্থাপন করবেন?','Replace current data with backup?'))){db=data;save();render();toast(T('ব্যাকআপ রিস্টোর হয়েছে','Backup restored'))}}catch(e){toast(T('ব্যাকআপ ফাইলটি সঠিক নয়','Invalid backup file'))}}
+}
+
+function bindProductActions(){ $('#productTable')?.querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct))); $('#productTable')?.querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust)); $('#productTable')?.querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{if(!isOwnerUser()){toast(T('শুধু Owner পণ্য ডিলিট করতে পারবেন','Only Owner can delete products'));return;}let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&(l.variantId==='prod:'+p.id||p.variants.some(v=>v.id===l.variantId))))||db.sales.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>x.variantId==='prod:'+p.id||p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()}); }
+function go(p){
+  if(!hasModulePermission(p)){toast(T('এই মডিউলের পারমিশন আপনার নেই','You do not have permission for this module'));return;}
+  page=p;$('.sidebar').classList.remove('open');render()
+}
+$('#sideNav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});
+$('#langBtn').onclick=()=>{lang=lang==='bn'?'en':'bn';$('#langBtn').textContent=lang==='bn'?'EN':'বাং';render()};
+$('#menuBtn').onclick=()=>$('.sidebar').classList.toggle('open');
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalRoot').innerHTML=''});
 
 function publicCatalogView(){
   const items=db.products.filter(p=>p.active!==false);
@@ -179,8 +431,9 @@ function publicProductCards(q=''){
 function applyAccessMode(){
   isAuthorizedStaff=checkUserAuthorized(currentFirebaseUser);
   const openAuthBtn=$('#openAuthBtn'), logoutBtn=$('#logoutBtn'), badge=$('#userStatusBadge');
+  const rec=getUserRecord(currentFirebaseUser);
   const welcomeText=currentFirebaseUser
-    ?`Welcome to ILMAYA! ${currentFirebaseUser.displayName||currentFirebaseUser.email?.split('@')[0]||'User'}`
+    ?`Welcome to ILMAYA! ${rec?.name||currentFirebaseUser.displayName||currentFirebaseUser.email?.split('@')[0]||'User'}`
     :'Welcome to ILMAYA!';
 
   if(badge){
@@ -261,11 +514,12 @@ function initAuthGate(){
       const email=$('#loginEmail').value.trim(), pass=$('#loginPassword').value;
       try{
         const cred=await auth.signInWithEmailAndPassword(email,pass);
+        ensureSignupUserInDb(cred.user);
         hideAuthModal();
         if(!checkUserAuthorized(cred.user)){
-          toast(T('লগিন হয়েছে, তবে আপনার অ্যাডমিন পারমিশন নেই—শুধু প্রোডাক্ট পেজ দেখতে পারবেন।','Signed in as guest—only product catalog is visible.'));
+          toast(T('লগিন হয়েছে, তবে আপনার পারমিশন নেই বা অ্যাকাউন্ট নিষ্ক্রিয়—শুধু ক্যাটালগ দেখতে পারবেন।','Signed in, but no active module permissions—only catalog is visible.'));
         }else{
-          toast(T('স্বাগতম! অ্যাডমিন ড্যাশবোর্ডে প্রবেশ করেছেন।','Welcome back!'));
+          toast(T('স্বাগতম! লগিন সফল হয়েছে।','Welcome back!'));
         }
       }catch(err){
         loginError.textContent=err.message||T('ইমেইল বা পাসওয়ার্ড ভুল হয়েছে','Login failed');
@@ -281,11 +535,12 @@ function initAuthGate(){
       try{
         const cred=await auth.createUserWithEmailAndPassword(email,pass);
         if(name && cred.user)await cred.user.updateProfile({displayName:name});
+        ensureSignupUserInDb(cred.user,name);
         hideAuthModal();
         if(!checkUserAuthorized(cred.user)){
-          toast(T('অ্যাকাউন্ট তৈরি হয়েছে! Owner পারমিশন দিলে ড্যাশবোর্ড অ্যাক্সেস পাবেন।','Account created! Ask the Owner for admin permission.'));
+          toast(T('অ্যাকাউন্ট তৈরি হয়েছে এবং ইউজার তালিকায় যুক্ত হয়েছে! Owner পারমিশন দিলে মডিউল দেখতে পাবেন।','Account created and added to Users! Ask Owner to assign permissions.'));
         }else{
-          toast(T('Owner অ্যাকাউন্ট তৈরি ও লগিন সফল হয়েছে!','Owner account created and signed in!'));
+          toast(T('অ্যাকাউন্ট তৈরি ও লগিন সফল হয়েছে!','Account created and signed in!'));
         }
       }catch(err){
         signupError.textContent=err.message||T('অ্যাকাউন্ট তৈরি ব্যর্থ হয়েছে','Sign up failed');
@@ -295,6 +550,7 @@ function initAuthGate(){
 
   auth.onAuthStateChanged(user=>{
     currentFirebaseUser=user||null;
+    if(currentFirebaseUser)ensureSignupUserInDb(currentFirebaseUser);
     applyAccessMode();
   });
 }
