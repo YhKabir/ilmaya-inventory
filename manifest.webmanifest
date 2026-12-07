@@ -1,22 +1,30 @@
 {
   "name": "ILMAYA — FASHION Inventory",
-  "short_name": "ILMAYA FASHION",
+  "short_name": "ILMAYA",
+  "description": "ILMAYA FASHION Inventory Management",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#fff8f0",
   "theme_color": "#650b2c",
   "icons": [
     {
-      "src": "./favicon.svg?v=3",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./assets/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./favicon.svg?v=3",
+      "src": "./assets/pwa-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./assets/pwa-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ]
