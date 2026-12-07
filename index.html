@@ -5,7 +5,7 @@
 <meta name="theme-color" content="#650b2c"><meta name="description" content="ILMAYA Fashion Inventory Management">
 <title>ILMAYA — FASHION | Inventory</title>
 <link rel="icon" type="image/png" sizes="512x512" href="assets/ilmaya-favicon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=20261207-7">
+<link rel="stylesheet" href="css/style.css?v=20261207-13">
 </head>
 <body>
 <div id="authModal" class="modal-backdrop" style="display:none;z-index:50;">
@@ -76,7 +76,6 @@
     <button class="nav" data-page="users"><i>♧</i><span data-i="users">ইউজার ও পারমিশন</span></button>
     <button class="nav" data-page="settings"><i>⚙</i><span data-i="settings">সেটিংস / ব্যাকআপ</span></button>
   </nav>
-  <div class="side-foot"><span class="dot"></span><span data-i="local">লোকাল ডেটাবেস</span><small id="syncState">এই ডিভাইসে সংরক্ষিত</small></div>
 </aside>
 <main class="main">
 <header class="topbar"><div class="public-brand-bar"><img src="assets/ilmaya-favicon.png" alt="ILMAYA" style="width:38px;height:40px;object-fit:contain;"><div><b style="font-size:16px;letter-spacing:.5px;">ILMAYA — FASHION</b><small>Product Catalogue</small></div></div><button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button><div class="page-meta"><b id="pageTitle">ড্যাশবোর্ড</b><small id="today"></small></div><div class="top-actions"><span class="offline-pill">● <span data-i="offline">অফলাইন-রেডি</span></span><button class="lang-btn" id="langBtn">EN</button><span id="userStatusBadge" class="user-badge" style="display:none;"></span><button class="btn" id="openAuthBtn" style="min-height:36px;padding:7px 14px;font-size:13px;">লগিন</button><button class="lang-btn" id="logoutBtn" style="display:none;">লগআউট</button></div></header>
@@ -89,7 +88,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js";
-  const firebaseConfig = window.ILMAYA_FIREBASE_CONFIG || {
+  const firebaseConfig = {
     apiKey: "AIzaSyA1A7XgLmBdLeCGb4l0i9mGBZ2zqdl3AC4",
     authDomain: "ilmaya-fashion.firebaseapp.com",
     projectId: "ilmaya-fashion",
@@ -103,5 +102,5 @@
     if (location.protocol !== "file:") getAnalytics(app);
   } catch (e) {}
 </script>
-<script src="js/app.js?v=20261207-7"></script>
+<script src="js/app.js?v=20261207-13"></script>
 </body></html>
