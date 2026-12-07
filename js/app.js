@@ -7,7 +7,7 @@ const DEFAULT_ROLE_PERMS={
   Seller:['sales']
 };
 const seed=()=>({products:[],suppliers:[],purchases:[],sales:[],expenses:[],returns:[],supplierPayments:[],movements:[],users:[{id:'u1',name:'Owner',email:'myahyabd20@gmail.com',role:'Owner',active:true,permissions:['*']}],audit:[],settings:{business:'ILMAYA — FASHION',currency:'BDT'}});
-let db;try{db=JSON.parse(localStorage.getItem(KEY))||null;if(!db){let old=JSON.parse(localStorage.getItem('ilmaya_inventory_v1')||'null');db=old?{...seed(),...old,returns:[],supplierPayments:[],users:seed().users,audit:[]}:seed()}}catch{db=seed()};if(db){db={...seed(),...db};db.returns=db.returns||[];db.supplierPayments=db.supplierPayments||[];db.users=(db.users&&db.users.length)?db.users:seed().users;db.users=db.users.map(u=>({...u,active:u.active!==false,role:u.role||'Seller',permissions:Array.isArray(u.permissions)?u.permissions:(u.role==='Owner'?['*']:DEFAULT_ROLE_PERMS[u.role]||['sales'])}));db.audit=db.audit||[];db.settings=db.settings||seed().settings;db.purchases=(db.purchases||[]).map(x=>({...x,lines:x.lines||[{variantId:x.variantId,productName:x.productName||'Product',variantName:x.variantName||'',qty:x.qty||0,unitCost:x.unitLanded||0,landed:x.total||0,unitLanded:x.unitLanded||0}]}));db.sales=(db.sales||[]).map(x=>({...x,net:x.net??x.total??0,cogs:x.cogs??x.costTotal??0,unitCostSnapshot:x.unitCostSnapshot??(x.qty?(x.costTotal||0)/x.qty:0)}));db.products=(db.products||[]).map(p=>({...p,active:p.active!==false,stock:num(p.stock),avgCost:num(p.avgCost),minStock:p.minStock??2,variants:(p.variants||[]).map(v=>({...v,minStock:v.minStock??2}))}));if(!db.purchases.length&&!db.sales.length&&!db.expenses.length&&db.products.every(p=>['p1','p2'].includes(p.id))&&db.suppliers.every(s=>s.id==='s1')){db.products=[];db.suppliers=[];}}
+let db;try{db=JSON.parse(localStorage.getItem(KEY))||null;if(!db){let old=JSON.parse(localStorage.getItem('ilmaya_inventory_v1')||'null');db=old?{...seed(),...old,returns:[],supplierPayments:[],users:seed().users,audit:[]}:seed()}}catch{db=seed()};if(db){db={...seed(),...db};db.returns=db.returns||[];db.supplierPayments=db.supplierPayments||[];db.users=(db.users&&db.users.length)?db.users:seed().users;db.users=db.users.map(u=>({...u,active:u.active!==false,role:u.role||'Seller',permissions:Array.isArray(u.permissions)?u.permissions:(u.role==='Owner'?['*']:DEFAULT_ROLE_PERMS[u.role]||['sales'])}));db.audit=db.audit||[];db.settings=db.settings||seed().settings;db.purchases=(db.purchases||[]).map(x=>({...x,lines:x.lines||[{variantId:x.variantId,productName:x.productName||'Product',variantName:x.variantName||'',qty:x.qty||0,unitCost:x.unitLanded||0,landed:x.total||0,unitLanded:x.unitLanded||0}]}));db.sales=(db.sales||[]).map(x=>{const lines=Array.isArray(x.lines)&&x.lines.length?x.lines:[{variantId:x.variantId,productName:x.productName||'Product',variantName:x.variantName||'—',qty:num(x.qty),price:num(x.price),discount:num(x.discount),unitCostSnapshot:num(x.unitCostSnapshot??(x.qty?(x.costTotal||x.cogs||0)/x.qty:0)),returned:num(x.returned)}];const totalQty=lines.reduce((a,l)=>a+num(l.qty),0);const totalCogs=lines.reduce((a,l)=>a+num(l.qty)*num(l.unitCostSnapshot),0);return {...x,lines,qty:num(x.qty)||totalQty,net:x.net??x.total??0,cogs:x.cogs??x.costTotal??totalCogs,unitCostSnapshot:x.unitCostSnapshot??(totalQty?totalCogs/totalQty:0)}});db.products=(db.products||[]).map(p=>({...p,active:p.active!==false,stock:num(p.stock),avgCost:num(p.avgCost),minStock:p.minStock??2,variants:(p.variants||[]).map(v=>({...v,minStock:v.minStock??2}))}));if(!db.purchases.length&&!db.sales.length&&!db.expenses.length&&db.products.every(p=>['p1','p2'].includes(p.id))&&db.suppliers.every(s=>s.id==='s1')){db.products=[];db.suppliers=[];}}
 
 let firestoreDb=null;
 function getFirestore(){
@@ -206,10 +206,406 @@ function purchaseEditForm(pur){if(!pur)return;let reason=purchaseCanReverse(pur)
 function purchaseForm(){let supplierOpts=db.suppliers.map(s=>({value:s.id,label:s.name}));supplierOpts.push({value:'__new__',label:T('+ নতুন সাপ্লায়ার যোগ','+ Add new supplier')});let opts=variantOptions();modal(T('নতুন ক্রয় ইনভয়েস','New purchase invoice'),`<div class="form-grid"><div class="field-wrap"><label>${T('সাপ্লায়ার','Supplier')}</label><select class="field" name="supplierId" id="purchaseSupplier">${supplierOpts.map(o=>`<option value="${o.value}">${esc(o.label)}</option>`).join('')}</select></div><div class="field-wrap" id="newSupplierWrap" style="display:none"><label>${T('নতুন সাপ্লায়ারের নাম','New supplier name')} *</label><input class="field" name="newSupplierName"></div>${fld(T('তারিখ','Date'),'date','date',today())}</div><h3>${T('পণ্যের লাইন','Product lines')}</h3><div id="purchaseLines">${purchaseLine(opts)}</div><button type="button" class="btn secondary" id="addPurchaseLine">+ ${T('আরেকটি পণ্য','Add another item')}</button><div class="form-grid" style="margin-top:12px">${fld(T('অতিরিক্ত খরচ (যেমন পরিবহন)','Additional costs (e.g. transport)'),'extra','number',0,false,'min="0" step="0.01"')}${fld(T('ডিসকাউন্ট','Discount'),'discount','number',0,false,'min="0" step="0.01"')}${fld(T('পরিশোধিত টাকা','Paid amount'),'paid','number',0,false,'min="0" step="0.01"')}</div><div class="panel" style="margin-top:14px"><div class="summary-row"><span>${T('পণ্যের মোট মূল্য','Items subtotal')}</span><b id="purchaseSubtotal">৳0.00</b></div><div class="summary-row"><span>${T('অতিরিক্ত খরচ','Additional costs')}</span><b id="purchaseExtra">৳0.00</b></div><div class="summary-row"><span>${T('ডিসকাউন্ট','Discount')}</span><b id="purchaseDiscount">৳0.00</b></div><div class="summary-row"><b>${T('সর্বমোট ল্যান্ডেড কস্ট','Total landed cost')}</b><b id="purchaseGrandTotal">৳0.00</b></div></div><div class="notice" style="margin-top:12px">${T('অতিরিক্ত খরচ ও ডিসকাউন্ট পণ্যের মূল্যের অনুপাতে ভাগ হবে। নতুন পণ্য বা ভ্যারিয়েন্ট এই ইনভয়েস থেকেই যোগ করা যাবে।','Extra costs and discounts are allocated proportionally. New products and variants can be added directly in this invoice.')}</div>`,fd=>{let supplierId=fd.get('supplierId'),supplierName='';if(supplierId==='__new__'){supplierName=String(fd.get('newSupplierName')||'').trim();if(!supplierName)throw Error(T('নতুন সাপ্লায়ারের নাম লিখুন','Enter the new supplier name'));}let rows=[...$('#purchaseLines').querySelectorAll('.line-row')];let lines=rows.map(r=>{let vid=r.querySelector('[name=variantId]').value,qty=Math.floor(num(r.querySelector('[name=qty]').value)),unit=num(r.querySelector('[name=unit]').value);if(!qty)throw Error(T('প্রতিটি লাইনে পরিমাণ দিন','Enter quantity for each line'));let fresh=null;if(vid==='__new__'){fresh={name:r.querySelector('[name=newProductName]').value.trim(),color:r.querySelector('[name=newColor]').value.trim(),size:r.querySelector('[name=newSize]').value.trim(),code:r.querySelector('[name=newCode]').value.trim(),sku:r.querySelector('[name=newSku]').value.trim()};if(!fresh.name)throw Error(T('নতুন পণ্যের নাম লিখুন','Enter the new product name'));}return {variantId:vid,qty,unit,fresh}});if(!lines.length)throw Error(T('কমপক্ষে একটি পণ্য যোগ করুন','Add at least one item'));let base=lines.reduce((a,l)=>a+l.qty*l.unit,0),extra=num(fd.get('extra')),disc=num(fd.get('discount')),landed=base+extra-disc;if(landed<0)throw Error(T('ডিসকাউন্ট মোটের চেয়ে বেশি হতে পারে না','Discount cannot exceed subtotal plus charges'));let paid=num(fd.get('paid'));if(paid>landed)throw Error(T('পরিশোধ মোটের চেয়ে বেশি','Paid exceeds total'));if(supplierId==='__new__'){let s={id:uid(),name:supplierName,phone:'',address:'',openingDue:0};db.suppliers.push(s);supplierId=s.id;}lines.forEach(l=>{if(l.fresh){let f=l.fresh,product=db.products.find(p=>p.name.toLowerCase()===f.name.toLowerCase()&&(p.code||'')===f.code);if(!product){product={id:uid(),name:f.name,code:f.code,category:'',image:'',stock:0,avgCost:0,minStock:2,active:true,variants:[]};db.products.push(product)}if(!f.color&&!f.size){l.variantId='prod:'+product.id;return;}if(product.variants.some(v=>(v.color||'').toLowerCase()===f.color.toLowerCase()&&(v.size||'').toLowerCase()===f.size.toLowerCase()))throw Error(T('এই পণ্যের একই রং/সাইজ আগে আছে; তালিকা থেকে নির্বাচন করুন','This color/size already exists; select it from the list'));let variant={id:uid(),color:f.color,size:f.size,sku:f.sku,stock:0,avgCost:0,minStock:2};product.variants.push(variant);l.variantId=variant.id;}});let invoice='PUR-'+Date.now().toString().slice(-8),saved=[];lines.forEach(l=>{let v=getV(l.variantId),p=getP(v.id),lineBase=l.qty*l.unit,share=base?((extra-disc)*lineBase/base):0,landedLine=lineBase+share,unitLanded=landedLine/l.qty,oldQty=num(v.stock);v.avgCost=(oldQty*num(v.avgCost)+l.qty*unitLanded)/(oldQty+l.qty||1);v.stock=oldQty+l.qty;saved.push({variantId:l.variantId,productName:p.name,variantName:v.color||v.size?[v.color,v.size].filter(Boolean).join('/'):'—',qty:l.qty,unitCost:l.unit,landed:landedLine,unitLanded})});db.purchases.push({id:uid(),invoice,date:fd.get('date'),supplierId,supplierName,lines:saved,subtotal:base,extra,discount:disc,total:landed,paid});saved.forEach(l=>db.movements.push({id:uid(),type:'purchase',variantId:l.variantId,qty:l.qty,date:fd.get('date'),ref:invoice}))});let supplier=$('#purchaseSupplier'),toggle=()=>{$('#newSupplierWrap').style.display=supplier.value==='__new__'?'block':'none'};supplier.onchange=toggle;toggle();$('#addPurchaseLine').onclick=()=>{let node=document.createElement('div');node.innerHTML=purchaseLine(opts);$('#purchaseLines').append(node.firstElementChild);wirePurchaseLine(node.firstElementChild);};let refresh=()=>{let rows=[...$('#purchaseLines').querySelectorAll('.line-row')],base=rows.reduce((a,r)=>a+Math.floor(num(r.querySelector('[name=qty]').value))*num(r.querySelector('[name=unit]').value),0),extra=num($('#modalForm [name=extra]').value),disc=num($('#modalForm [name=discount]').value);$('#purchaseSubtotal').textContent=money(base);$('#purchaseExtra').textContent=money(extra);$('#purchaseDiscount').textContent=money(disc);$('#purchaseGrandTotal').textContent=money(base+extra-disc)};$('#modalForm').addEventListener('input',refresh);$('#modalForm').addEventListener('change',refresh);$('#purchaseLines').querySelectorAll('.line-row').forEach(wirePurchaseLine);refresh()}
 function purchaseLine(opts){let all=opts.length?opts.map(o=>`<option value="${o.value}">${esc(o.label)}</option>`).join(''):'';return `<div class="line-row"><div class="field-wrap full"><label>${T('পণ্য / ভ্যারিয়েন্ট','Product / variant')}</label><select class="field" name="variantId"><option value="__new__">${T('+ নতুন পণ্য ও ভ্যারিয়েন্ট লিখুন','+ Enter new product and variant')}</option>${all}</select></div><div class="new-purchase-product form-grid"><div class="field-wrap"><label>${T('নতুন পণ্যের নাম','New product name')}</label><input class="field" name="newProductName"></div><div class="field-wrap"><label>${T('ডিজাইন কোড (ঐচ্ছিক)','Design code (optional)')}</label><input class="field" name="newCode"></div><div class="field-wrap"><label>${T('রং (ঐচ্ছিক)','Color (optional)')}</label><input class="field" name="newColor"></div><div class="field-wrap"><label>${T('সাইজ (ঐচ্ছিক)','Size (optional)')}</label><input class="field" name="newSize"></div><div class="field-wrap"><label>SKU</label><input class="field" name="newSku"></div></div><div class="form-grid"><div class="field-wrap"><label>${T('পরিমাণ','Qty')}</label><input class="field" name="qty" type="number" min="1" value="1" required></div><div class="field-wrap"><label>${T('ইউনিট ক্রয়মূল্য','Unit purchase cost')}</label><input class="field" name="unit" type="number" min="0" step="0.01" required></div></div><button type="button" class="icon-btn remove-line">×</button></div>`}
 function wirePurchaseLine(r){let sel=r.querySelector('[name=variantId]'),fields=r.querySelector('.new-purchase-product'),toggle=()=>{fields.style.display=sel.value==='__new__'?'grid':'none'};sel.onchange=toggle;toggle()}
-function sales(){let rows=db.sales.slice().reverse().map(x=>`<tr><td><button type="button" class="text-link" data-sale-detail="${x.id}">${esc(x.invoice)}</button></td><td>${dateFmt(x.date)}</td><td>${esc(x.customer||'—')}</td><td>${esc(x.productName)}${x.variantName&&x.variantName!=='—'?' · '+esc(x.variantName):''}</td><td>${x.qty}</td><td>${money(x.net)}</td><td>${money(x.cogs)}</td><td>${money(x.net-x.cogs)}</td><td><button class="icon-btn" data-sale-return="${x.id}">${T('রিটার্ন','Return')}</button></td></tr>`).join('');return pageHead(T('বিক্রয় ব্যবস্থাপনা','Sales management'),T('ইনভয়েসে ক্লিক করে ডিটেইলস দেখুন বা ডিলিট করুন; বিক্রয়ে সঙ্গে সঙ্গে স্টক কমে','Tap an invoice to view details or delete; instant stock deduction on sale'),'+ '+T('নতুন বিক্রয়','New sale'),'addSale')+`<div class="stats">${stat(T('মোট বিক্রয়','Net sales'),money(saleTotal()))}${stat(T('বিক্রিত ইউনিট','Units sold'),db.sales.reduce((a,x)=>a+x.qty,0))}${stat(T('COGS','COGS'),money(cogs()))}${stat(T('গ্রস লাভ','Gross profit'),money(gross()))}</div>${table([T('ইনভয়েস','Invoice'),T('তারিখ','Date'),T('ক্রেতা','Customer'),T('পণ্য','Product'),T('পরিমাণ','Qty'),T('বিক্রয়','Sales'),T('COGS','COGS'),T('লাভ','Profit'),T('কাজ','Action')],rows)}`}
-function saleDetail(id){let s=db.sales.find(x=>x.id===id);if(!s)return;let grossTotal=(num(s.qty)*num(s.price));let profit=num(s.net)-num(s.cogs);let returnedQty=num(s.returned);modal(`${T('বিক্রয় ইনভয়েস','Sale invoice')} · ${esc(s.invoice)}`,`<div class="summary-row"><span>${T('ইনভয়েস নম্বর','Invoice no.')}</span><b>${esc(s.invoice)}</b></div><div class="summary-row"><span>${T('তারিখ','Date')}</span><b>${dateFmt(s.date)}</b></div><div class="summary-row"><span>${T('ক্রেতা','Customer')}</span><b>${esc(s.customer||'—')}</b></div><div class="summary-row"><span>${T('পণ্য','Product')}</span><b>${esc(s.productName)}${s.variantName&&s.variantName!=='—'?' · '+esc(s.variantName):''}</b></div><div class="summary-row"><span>${T('পরিমাণ','Quantity')}</span><b>${num(s.qty)}</b></div><div class="summary-row"><span>${T('রিটার্ন হয়েছে','Returned')}</span><b>${returnedQty}</b></div><div class="summary-row"><span>${T('ইউনিট বিক্রয়মূল্য','Unit selling price')}</span><b>${money(s.price)}</b></div><div class="summary-row"><span>${T('মোট বিক্রয়','Gross sale')}</span><b>${money(grossTotal)}</b></div><div class="summary-row"><span>${T('ডিসকাউন্ট','Discount')}</span><b>${money(s.discount||0)}</b></div><div class="summary-row"><span><b>${T('নেট বিক্রয়','Net sale')}</b></span><b>${money(s.net)}</b></div><div class="summary-row"><span>${T('COGS','COGS')}</span><b>${money(s.cogs)}</b></div><div class="summary-row"><span>${T('লাভ','Profit')}</span><b>${money(profit)}</b></div><div class="quick-actions" style="margin-top:16px"><button type="button" class="btn danger" id="deleteSaleBtn">${T('ইনভয়েস ডিলিট','Delete invoice')}</button></div><p class="mini">${T('ইনভয়েস ডিলিট করলে অবিক্রিত/ফেরত না হওয়া স্টক সমন্বয় হবে। রিটার্ন রেকর্ড থাকলে আগে সেগুলো দেখুন।','Deleting adjusts remaining stock; verify any associated return records first.')}</p>`,()=>{},T('বন্ধ করুন','Close'));$('#deleteSaleBtn').onclick=()=>deleteSaleInvoice(id)}
-function deleteSaleInvoice(id){let s=db.sales.find(x=>x.id===id);if(!s)return;let returnedQty=num(s.returned);if(returnedQty>0){toast(T('এই বিক্রয়ের রিটার্ন রেকর্ড আছে, তাই সরাসরি ডিলিট করা যাবে না','Cannot delete directly because returns exist for this sale'));return}if(!confirm(T(`বিক্রয় ইনভয়েস ${s.invoice} ডিলিট করবেন? স্টক ও বিক্রয় হিসাব সমন্বয় হবে।`,`Delete sale invoice ${s.invoice}? Stock and sales totals will be adjusted.`)))return;try{let v=getV(s.variantId);v.stock=num(v.stock)+num(s.qty)}catch(_){}db.movements=db.movements.filter(m=>!(m.type==='sale'&&m.ref===s.invoice));db.sales=db.sales.filter(x=>x.id!==id);audit('Delete sale invoice',s.invoice,'Sale removed and stock restored');save();$('#modalRoot').innerHTML='';render();toast(T('বিক্রয় ইনভয়েস ডিলিট হয়েছে','Sale invoice deleted'))}
-function saleForm(productId=''){let opts=variantOptions();if(!opts.length){toast(T('আগে পণ্য যোগ করুন','Add products first'));return}let selectedVariant='';if(productId){let prod=db.products.find(p=>p.id===productId);if(prod?.variants?.length){let match=prod.variants.find(v=>opts.some(o=>o.value===v.id));if(match)selectedVariant=match.id;}else if(prod){selectedVariant='prod:'+prod.id;}}modal(T('নতুন বিক্রয়','New sale'),`<div class="form-grid">${sel(T('পণ্য / ভ্যারিয়েন্ট','Product / variant'),'variantId',opts,selectedVariant)}${fld(T('পরিমাণ','Quantity'),'qty','number',1,true,'min="1" step="1"')}${fld(T('প্রতি ইউনিট বিক্রয়মূল্য','Unit selling price'),'price','number','',true,'min="0" step="0.01"')}${fld(T('ডিসকাউন্ট','Discount'),'discount','number',0,false,'min="0" step="0.01"')}${fld(T('তারিখ','Date'),'date','date',today())}${fld(T('ক্রেতার নাম','Customer name'),'customer','text','',false)}</div><div class="notice">${T('স্টক কম থাকলে বিক্রয় হবে না।','Sale is blocked if stock is insufficient.')}</div>`,fd=>{let v=getV(fd.get('variantId')),p=getP(fd.get('variantId')),qty=Math.floor(num(fd.get('qty'))),price=num(fd.get('price')),disc=num(fd.get('discount'));if(!qty||qty>num(v.stock))throw Error(T('পর্যাপ্ত স্টক নেই','Insufficient stock'));let total=qty*price;if(disc>total)throw Error('Discount exceeds sale value');let inv='SAL-'+Date.now().toString().slice(-8),c=qty*num(v.avgCost);v.stock=num(v.stock)-qty;let vName=v.color||v.size?[v.color,v.size].filter(Boolean).join('/'):'—';db.sales.push({id:uid(),invoice:inv,date:fd.get('date'),variantId:fd.get('variantId'),productName:p.name,variantName:vName,qty,price,discount:disc,net:total-disc,cogs:c,unitCostSnapshot:num(v.avgCost),customer:fd.get('customer')});db.movements.push({id:uid(),type:'sale',variantId:fd.get('variantId'),qty:-qty,date:fd.get('date'),ref:inv})})}
+
+function saleItemLabel(s){
+  if(Array.isArray(s.lines)&&s.lines.length>1){
+    return `${s.lines.length} ${T('টি পণ্য','items')}: `+s.lines.map(l=>`${esc(l.productName)} (${l.qty})`).join(', ');
+  }
+  const first=Array.isArray(s.lines)&&s.lines.length?s.lines[0]:s;
+  return `${esc(first.productName)}${first.variantName&&first.variantName!=='—'?' · '+esc(first.variantName):''}`;
+}
+
+function sales(){
+  let rows=db.sales.slice().reverse().map(x=>{
+    const totalQty=Array.isArray(x.lines)&&x.lines.length?x.lines.reduce((a,l)=>a+num(l.qty),0):num(x.qty);
+    return `<tr><td><button type="button" class="text-link" data-sale-detail="${x.id}">${esc(x.invoice)}</button></td><td>${dateFmt(x.date)}</td><td>${esc(x.customer||'—')}</td><td>${saleItemLabel(x)}</td><td>${totalQty}</td><td>${money(x.net)}</td><td>${money(x.cogs)}</td><td>${money(x.net-x.cogs)}</td><td><button class="icon-btn" data-sale-return="${x.id}">${T('রিটার্ন','Return')}</button></td></tr>`;
+  }).join('');
+  return pageHead(T('বিক্রয় ব্যবস্থাপনা','Sales management'),T('ইনভয়েসে ক্লিক করে ডিটেইলস দেখুন বা ডিলিট করুন; বিক্রয়ে সঙ্গে সঙ্গে স্টক কমে','Tap an invoice to view details or delete; instant stock deduction on sale'),'+ '+T('নতুন বিক্রয়','New sale'),'addSale')+`<div class="stats">${stat(T('মোট বিক্রয়','Net sales'),money(saleTotal()))}${stat(T('বিক্রিত ইউনিট','Units sold'),db.sales.reduce((a,x)=>a+num(x.qty),0))}${stat(T('COGS','COGS'),money(cogs()))}${stat(T('গ্রস লাভ','Gross profit'),money(gross()))}</div>${table([T('ইনভয়েস','Invoice'),T('তারিখ','Date'),T('ক্রেতা','Customer'),T('পণ্য','Product'),T('পরিমাণ','Qty'),T('বিক্রয়','Sales'),T('COGS','COGS'),T('লাভ','Profit'),T('কাজ','Action')],rows)}`;
+}
+
+function saleDetail(id){
+  let s=db.sales.find(x=>x.id===id);if(!s)return;
+  const lines=Array.isArray(s.lines)&&s.lines.length?s.lines:[{productName:s.productName,variantName:s.variantName,qty:num(s.qty),price:num(s.price),discount:num(s.discount),returned:num(s.returned)}];
+  const grossTotal=lines.reduce((a,l)=>a+(num(l.qty)*num(l.price)),0);
+  const itemDiscTotal=lines.reduce((a,l)=>a+num(l.discount),0);
+  const overallDisc=num(s.overallDiscount);
+  const totalDisc=itemDiscTotal+overallDisc;
+  const returnedQty=lines.reduce((a,l)=>a+num(l.returned),0)||num(s.returned);
+  const profit=num(s.net)-num(s.cogs);
+  const lineRows=lines.map(l=>{
+    const lGross=num(l.qty)*num(l.price);
+    const lDisc=num(l.discount);
+    const lNet=Math.max(0,lGross-lDisc);
+    return `<tr><td>${esc(l.productName)}</td><td>${esc(l.variantName||'—')}</td><td>${num(l.qty)}</td><td>${money(l.price)}</td><td>${money(lDisc)}</td><td>${money(lNet)}</td></tr>`;
+  }).join('');
+  modal(`${T('বিক্রয় ইনভয়েস','Sale invoice')} · ${esc(s.invoice)}`,`<div class="summary-row"><span>${T('ইনভয়েস নম্বর','Invoice no.')}</span><b>${esc(s.invoice)}</b></div><div class="summary-row"><span>${T('তারিখ','Date')}</span><b>${dateFmt(s.date)}</b></div><div class="summary-row"><span>${T('ক্রেতা','Customer')}</span><b>${esc(s.customer||'—')}</b></div><div class="summary-row"><span>${T('মোট পরিমাণ','Total quantity')}</span><b>${num(s.qty)}</b></div><div class="summary-row"><span>${T('রিটার্ন হয়েছে','Returned')}</span><b>${returnedQty}</b></div><h3>${T('বিক্রয়কৃত পণ্যের তালিকা','Sold items')}</h3>${table([T('পণ্য','Product'),T('ভ্যারিয়েন্ট','Variant'),T('পিস','Qty'),T('ইউনিট প্রাইস','Unit price'),T('আইটেম ডিসকাউন্ট','Item disc.'),T('লাইন মোট','Line net')],lineRows)}<div class="summary-row" style="margin-top:10px"><span>${T('মোট পণ্য প্রাইজ','Gross sale')}</span><b>${money(grossTotal)}</b></div><div class="summary-row"><span>${T('মোট ডিসকাউন্ট','Total discount')}</span><b>${money(totalDisc||(s.discount||0))}</b></div><div class="summary-row"><span><b>${T('নেট বিক্রয়','Net sale')}</b></span><b>${money(s.net)}</b></div><div class="summary-row"><span>${T('COGS','COGS')}</span><b>${money(s.cogs)}</b></div><div class="summary-row"><span>${T('লাভ','Profit')}</span><b>${money(profit)}</b></div><div class="quick-actions" style="margin-top:16px"><button type="button" class="btn danger" id="deleteSaleBtn">${T('ইনভয়েস ডিলিট','Delete invoice')}</button></div><p class="mini">${T('ইনভয়েস ডিলিট করলে অবিক্রিত/ফেরত না হওয়া স্টক সমন্বয় হবে। রিটার্ন রেকর্ড থাকলে আগে সেগুলো দেখুন।','Deleting adjusts remaining stock; verify any associated return records first.')}</p>`,()=>{},T('বন্ধ করুন','Close'));
+  $('#deleteSaleBtn').onclick=()=>deleteSaleInvoice(id);
+}
+
+function deleteSaleInvoice(id){
+  let s=db.sales.find(x=>x.id===id);if(!s)return;
+  const lines=Array.isArray(s.lines)&&s.lines.length?s.lines:[{variantId:s.variantId,qty:num(s.qty),returned:num(s.returned)}];
+  let returnedQty=lines.reduce((a,l)=>a+num(l.returned),0)||num(s.returned);
+  if(returnedQty>0){toast(T('এই বিক্রয়ের রিটার্ন রেকর্ড আছে, তাই সরাসরি ডিলিট করা যাবে না','Cannot delete directly because returns exist for this sale'));return}
+  if(!confirm(T(`বিক্রয় ইনভয়েস ${s.invoice} ডিলিট করবেন? স্টক ও বিক্রয় হিসাব সমন্বয় হবে।`,`Delete sale invoice ${s.invoice}? Stock and sales totals will be adjusted.`)))return;
+  try{
+    lines.forEach(l=>{
+      try{let v=getV(l.variantId);v.stock=num(v.stock)+num(l.qty);}catch(_){}
+    });
+  }catch(_){}
+  db.movements=db.movements.filter(m=>!(m.type==='sale'&&m.ref===s.invoice));
+  db.sales=db.sales.filter(x=>x.id!==id);
+  audit('Delete sale invoice',s.invoice,'Sale removed and stock restored');
+  save();$('#modalRoot').innerHTML='';render();toast(T('বিক্রয় ইনভয়েস ডিলিট হয়েছে','Sale invoice deleted'));
+}
+
+function saleForm(productId=''){
+  let opts=variantOptions();
+  if(!opts.length){toast(T('আগে পণ্য যোগ করুন','Add products first'));return}
+  let saleItems=[];
+  let overallDiscount=0;
+
+  if(productId){
+    let prod=db.products.find(p=>p.id===productId);
+    let defaultVid='';
+    if(prod?.variants?.length){
+      let match=prod.variants.find(v=>opts.some(o=>o.value===v.id));
+      if(match)defaultVid=match.id;
+    }else if(prod){
+      defaultVid='prod:'+prod.id;
+    }
+    if(defaultVid){
+      try{
+        const v=getV(defaultVid),p=getP(defaultVid);
+        if(num(v.stock)>=1){
+          const suggestedPrice=Math.round(num(v.avgCost)*1.25);
+          saleItems.push({
+            uid:uid(),
+            variantId:defaultVid,
+            productName:p.name,
+            variantName:v.color||v.size?[v.color,v.size].filter(Boolean).join('/'):'—',
+            category:p.category||'',
+            qty:1,
+            price:suggestedPrice,
+            discount:0,
+            unitCostSnapshot:num(v.avgCost),
+            returned:0
+          });
+        }
+      }catch(_){}
+    }
+  }
+
+  $('#modalRoot').innerHTML=`<div class="modal-backdrop" id="backdrop"><div class="modal" style="width:min(660px,100%);"><div class="modal-head"><h2>${T('নতুন বিক্রয়','New sale')}</h2><button class="close" type="button" id="closeModal">×</button></div><form id="modalForm">
+    <div class="form-grid">
+      ${fld(T('তারিখ','Date'),'date','date',today())}
+      ${fld(T('ক্রেতার নাম','Customer name'),'customer','text','',false)}
+    </div>
+    <div class="field-wrap" style="margin-top:12px;">
+      <label>${T('পণ্য / ভ্যারিয়েন্ট','Product / variant')} *</label>
+      <div class="quick-actions" style="margin-top:4px;">
+        <button type="button" class="btn" id="openAddSaleItemBtn">+ ${T('পণ্য যোগ করুন','Add Product')}</button>
+        <button type="button" class="btn secondary" id="openOverallDiscBtn">% ${T('ডিসকাউন্ট','Discount')} <span id="overallDiscPill" style="margin-left:4px;opacity:.85;">(৳0.00)</span></button>
+      </div>
+    </div>
+
+    <div id="overallDiscBox" class="panel" style="display:none;margin-top:10px;padding:12px;">
+      <div class="form-grid">
+        <div class="field-wrap">
+          <label>${T('একত্রে ডিসকাউন্ট (৳)','Overall / Combined Discount (৳)')}</label>
+          <input class="field" id="overallDiscInput" type="number" min="0" step="0.01" value="${overallDiscount}">
+        </div>
+        <div class="field-wrap" style="justify-content:flex-end;">
+          <small class="muted">${T('সব পণ্যের হিসাবের ওপর একত্রে এই ডিসকাউন্ট বাদ দেওয়া হবে।','This discount is deducted from the combined items total.')}</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:14px;padding:12px;">
+      <h3 style="margin:0 0 10px;">${T('বিক্রয়ের পণ্যের তালিকা','Selected Sale Items')}</h3>
+      <div id="saleItemsListWrap"></div>
+    </div>
+
+    <div class="panel" style="margin-top:14px;padding:12px;">
+      <div class="summary-row"><span>${T('মোট পিস','Total quantity')}</span><b id="saleSumQty">0</b></div>
+      <div class="summary-row"><span>${T('পণ্যের মোট প্রাইজ','Gross items total')}</span><b id="saleSumGross">৳0.00</b></div>
+      <div class="summary-row"><span>${T('আইটেম ডিসকাউন্ট','Item discounts')}</span><b id="saleSumItemDisc">৳0.00</b></div>
+      <div class="summary-row"><span>${T('একত্রে ডিসকাউন্ট','Combined discount')}</span><b id="saleSumOverallDisc">৳0.00</b></div>
+      <div class="summary-row"><span>${T('মোট ডিসকাউন্ট','Total discount')}</span><b id="saleSumTotalDisc">৳0.00</b></div>
+      <div class="summary-row" style="border-top:1px solid rgba(101,11,44,.14);padding-top:8px;margin-top:6px;"><span><b>${T('নেট বিক্রয় মূল্য','Net payable total')}</b></span><b id="saleSumNet" style="color:#650b2c;font-size:16px;">৳0.00</b></div>
+    </div>
+
+    <div id="addSaleItemSubModal" class="modal-backdrop" style="display:none;z-index:60;">
+      <div class="modal" style="width:min(440px,100%);" onclick="event.stopPropagation()">
+        <div class="modal-head">
+          <h3 style="margin:0;">${T('পণ্য যোগ করুন','Add Product to Sale')}</h3>
+          <button type="button" class="close" id="closeAddSaleItemBtn">×</button>
+        </div>
+        <div class="form-grid">
+          <div class="field-wrap full">
+            <label>${T('পণ্য / ভ্যারিয়েন্ট সিলেক্ট করুন','Select product / variant')} *</label>
+            <select class="field" id="pickerVariantId">
+              ${opts.map(o=>`<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}
+            </select>
+            <small class="muted mini" id="pickerStockInfo" style="margin-top:4px;"></small>
+          </div>
+          <div class="field-wrap">
+            <label>${T('কত পিস','Quantity (pcs)')} *</label>
+            <input class="field" id="pickerQty" type="number" min="1" step="1" value="1">
+          </div>
+          <div class="field-wrap">
+            <label>${T('ইউনিট প্রাইজ','Unit price')} *</label>
+            <input class="field" id="pickerPrice" type="number" min="0" step="0.01" value="0">
+          </div>
+          <div class="field-wrap full">
+            <label>${T('ডিসকাউন্ট (ঐচ্ছিক)','Discount (optional)')}</label>
+            <input class="field" id="pickerDiscount" type="number" min="0" step="0.01" value="0">
+          </div>
+        </div>
+        <div class="panel" style="margin-top:12px;padding:10px;">
+          <div class="summary-row"><span>${T('আইটেম মোট','Item subtotal')}</span><b id="pickerLineTotal">৳0.00</b></div>
+        </div>
+        <div class="modal-foot" style="margin-top:12px;">
+          <button type="button" class="btn secondary" id="cancelAddSaleItemBtn">${T('বাতিল','Cancel')}</button>
+          <button type="button" class="btn" id="confirmAddSaleItemBtn">${T('অ্যাড','Add')}</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-foot">
+      <button type="button" class="btn secondary" id="cancelModal">${T('বাতিল','Cancel')}</button>
+      <button class="btn" type="submit">${T('বিক্রয় সংরক্ষণ করুন','Save Sale')}</button>
+    </div>
+  </form></div></div>`;
+
+  const close=()=>$('#modalRoot').innerHTML='';
+  $('#closeModal').onclick=$('#cancelModal').onclick=close;
+  $('#backdrop').addEventListener('click',e=>{if(e.target.id==='backdrop')close()});
+
+  const calcSummary=()=>{
+    const totalQty=saleItems.reduce((a,it)=>a+num(it.qty),0);
+    const grossSum=saleItems.reduce((a,it)=>a+(num(it.qty)*num(it.price)),0);
+    const itemDiscSum=saleItems.reduce((a,it)=>a+num(it.discount),0);
+    const afterItemDisc=Math.max(0,grossSum-itemDiscSum);
+    const effOverallDisc=Math.min(num(overallDiscount),afterItemDisc);
+    const totalDisc=itemDiscSum+effOverallDisc;
+    const netTotal=Math.max(0,grossSum-totalDisc);
+
+    $('#saleSumQty').textContent=totalQty;
+    $('#saleSumGross').textContent=money(grossSum);
+    $('#saleSumItemDisc').textContent=money(itemDiscSum);
+    $('#saleSumOverallDisc').textContent=money(effOverallDisc);
+    $('#saleSumTotalDisc').textContent=money(totalDisc);
+    $('#saleSumNet').textContent=money(netTotal);
+    const pill=$('#overallDiscPill');
+    if(pill)pill.textContent=`(${money(effOverallDisc)})`;
+  };
+
+  const renderItemsTable=()=>{
+    const wrap=$('#saleItemsListWrap');
+    if(!saleItems.length){
+      wrap.innerHTML=`<div class="empty" style="padding:14px;text-align:center;">${T('উপরের "পণ্য যোগ করুন" বাটনে ক্লিক করে পণ্য যুক্ত করুন','Click "Add Product" above to add items')}</div>`;
+      calcSummary();
+      return;
+    }
+    const rows=saleItems.map((it,idx)=>{
+      const lineGross=num(it.qty)*num(it.price);
+      const lineDisc=num(it.discount);
+      const lineNet=Math.max(0,lineGross-lineDisc);
+      return `<tr>
+        <td><b>${esc(it.productName)}</b>${it.variantName&&it.variantName!=='—'?`<br><small class="muted">${esc(it.variantName)}</small>`:''}${it.category?`<br><small class="muted">${esc(it.category)}</small>`:''}</td>
+        <td>${money(it.price)}</td>
+        <td>${num(it.qty)} ${T('পিস','pcs')}</td>
+        <td>${money(lineDisc)}</td>
+        <td><b>${money(lineNet)}</b></td>
+        <td><button type="button" class="icon-btn" data-remove-sale-item="${idx}" title="${T('বাদ দিন','Remove')}">×</button></td>
+      </tr>`;
+    }).join('');
+    wrap.innerHTML=table([T('পণ্য','Product'),T('ইউনিট প্রাইস','Unit Price'),T('কোয়ান্টিটি','Qty'),T('ডিসকাউন্ট','Discount'),T('মোট','Total'),T('কাজ','') ],rows);
+    wrap.querySelectorAll('[data-remove-sale-item]').forEach(btn=>{
+      btn.onclick=()=>{
+        const i=Number(btn.dataset.removeSaleItem);
+        saleItems.splice(i,1);
+        renderItemsTable();
+      };
+    });
+    calcSummary();
+  };
+
+  const subModal=$('#addSaleItemSubModal');
+  const pSel=$('#pickerVariantId'), pQty=$('#pickerQty'), pPrice=$('#pickerPrice'), pDisc=$('#pickerDiscount');
+
+  const reservedQtyForVariant=(vid)=>saleItems.filter(it=>it.variantId===vid).reduce((a,it)=>a+num(it.qty),0);
+
+  const syncPickerDefaults=()=>{
+    const vid=pSel.value;
+    if(!vid)return;
+    try{
+      const v=getV(vid);
+      const avail=Math.max(0,num(v.stock)-reservedQtyForVariant(vid));
+      const suggested=Math.round(num(v.avgCost)*1.25);
+      $('#pickerStockInfo').textContent=`${T('উপলব্ধ স্টক','Available stock')}: ${avail} ${T('পিস','pcs')}`;
+      pPrice.value=suggested>0?suggested:0;
+      pQty.value=avail>0?1:0;
+      pDisc.value=0;
+    }catch(_){}
+    calcPickerTotal();
+  };
+
+  const calcPickerTotal=()=>{
+    const q=Math.floor(num(pQty.value));
+    const pr=num(pPrice.value);
+    const dc=num(pDisc.value);
+    const sub=Math.max(0,(q*pr)-dc);
+    $('#pickerLineTotal').textContent=money(sub);
+  };
+
+  $('#openAddSaleItemBtn').onclick=()=>{
+    syncPickerDefaults();
+    subModal.style.display='flex';
+  };
+  const closeSubModal=()=>{subModal.style.display='none';};
+  $('#closeAddSaleItemBtn').onclick=closeSubModal;
+  $('#cancelAddSaleItemBtn').onclick=closeSubModal;
+  subModal.addEventListener('click',e=>{if(e.target===subModal)closeSubModal();});
+  pSel.onchange=syncPickerDefaults;
+  pQty.oninput=calcPickerTotal;
+  pPrice.oninput=calcPickerTotal;
+  pDisc.oninput=calcPickerTotal;
+
+  $('#confirmAddSaleItemBtn').onclick=()=>{
+    const vid=pSel.value;
+    const q=Math.floor(num(pQty.value));
+    const pr=num(pPrice.value);
+    const dc=num(pDisc.value);
+    if(!vid){toast(T('পণ্য নির্বাচন করুন','Select a product'));return;}
+    if(!q||q<1){toast(T('কমপক্ষে ১ পিস পরিমাণ লিখুন','Enter quantity of at least 1'));return;}
+    const grossItem=q*pr;
+    if(dc>grossItem){toast(T('ডিসকাউন্ট পণ্যের মোট মূল্যের চেয়ে বেশি হতে পারে না','Discount cannot exceed item total'));return;}
+    try{
+      const v=getV(vid),p=getP(vid);
+      const avail=num(v.stock)-reservedQtyForVariant(vid);
+      if(q>avail){toast(T('পর্যাপ্ত স্টক নেই','Insufficient stock'));return;}
+      const vName=v.color||v.size?[v.color,v.size].filter(Boolean).join('/'):'—';
+      saleItems.push({
+        uid:uid(),
+        variantId:vid,
+        productName:p.name,
+        variantName:vName,
+        category:p.category||'',
+        qty:q,
+        price:pr,
+        discount:dc,
+        unitCostSnapshot:num(v.avgCost),
+        returned:0
+      });
+      renderItemsTable();
+      closeSubModal();
+      toast(T('পণ্য তালিকায় যুক্ত হয়েছে','Product added to sale'));
+    }catch(err){
+      toast(err.message||T('পণ্য যুক্ত করা যায়নি','Could not add product'));
+    }
+  };
+
+  $('#openOverallDiscBtn').onclick=()=>{
+    const box=$('#overallDiscBox');
+    const isOpen=box.style.display!=='none';
+    box.style.display=isOpen?'none':'block';
+    if(!isOpen)$('#overallDiscInput')?.focus();
+  };
+  $('#overallDiscInput').oninput=()=>{
+    overallDiscount=num($('#overallDiscInput').value);
+    calcSummary();
+  };
+
+  renderItemsTable();
+
+  $('#modalForm').onsubmit=async e=>{
+    e.preventDefault();
+    try{
+      if(!saleItems.length)throw Error(T('কমপক্ষে একটি পণ্য যোগ করুন','Add at least one product'));
+      const fd=new FormData(e.currentTarget);
+      const saleDate=fd.get('date')||today();
+      const customer=String(fd.get('customer')||'').trim();
+
+      const reqByVid={};
+      for(const it of saleItems){
+        reqByVid[it.variantId]=(reqByVid[it.variantId]||0)+Math.floor(num(it.qty));
+      }
+      for(const [vid,reqQty] of Object.entries(reqByVid)){
+        const v=getV(vid);
+        if(!reqQty||reqQty>num(v.stock))throw Error(T('পর্যাপ্ত স্টক নেই','Insufficient stock'));
+      }
+
+      const grossSum=saleItems.reduce((a,it)=>a+(num(it.qty)*num(it.price)),0);
+      const itemDiscSum=saleItems.reduce((a,it)=>a+num(it.discount),0);
+      const afterItemDisc=Math.max(0,grossSum-itemDiscSum);
+      const combDisc=num(overallDiscount);
+      if(combDisc>afterItemDisc)throw Error(T('ডিসকাউন্ট মোট মূল্যের চেয়ে বেশি হতে পারে না','Discount cannot exceed total value'));
+
+      let totalQty=0,totalCogs=0;
+      const savedLines=[];
+      for(const it of saleItems){
+        const v=getV(it.variantId);
+        const q=Math.floor(num(it.qty));
+        const pr=num(it.price);
+        const dc=num(it.discount);
+        const unitCost=num(v.avgCost);
+        v.stock=num(v.stock)-q;
+        totalQty+=q;
+        totalCogs+=(q*unitCost);
+        savedLines.push({
+          variantId:it.variantId,
+          productName:it.productName,
+          variantName:it.variantName,
+          category:it.category||'',
+          qty:q,
+          price:pr,
+          discount:dc,
+          unitCostSnapshot:unitCost,
+          returned:0
+        });
+      }
+
+      const inv='SAL-'+Date.now().toString().slice(-8);
+      const netTotal=Math.max(0,grossSum-itemDiscSum-combDisc);
+      const totalDiscount=itemDiscSum+combDisc;
+      const first=savedLines[0];
+
+      db.sales.push({
+        id:uid(),
+        invoice:inv,
+        date:saleDate,
+        variantId:first.variantId,
+        productName:savedLines.length>1?`${first.productName} (+${savedLines.length-1})`:first.productName,
+        variantName:savedLines.length>1?'—':first.variantName,
+        lines:savedLines,
+        qty:totalQty,
+        price:savedLines.length===1?first.price:(totalQty?grossSum/totalQty:0),
+        discount:totalDiscount,
+        itemDiscountTotal:itemDiscSum,
+        overallDiscount:combDisc,
+        net:netTotal,
+        cogs:totalCogs,
+        unitCostSnapshot:totalQty?totalCogs/totalQty:0,
+        customer
+      });
+
+      savedLines.forEach(l=>{
+        db.movements.push({id:uid(),type:'sale',variantId:l.variantId,qty:-l.qty,date:saleDate,ref:inv});
+      });
+
+      save();
+      audit('Save: '+T('নতুন বিক্রয়','New sale'),inv,`${savedLines.length} items, ${money(netTotal)}`);
+      close();
+      render();
+      toast(T('বিক্রয় সংরক্ষণ হয়েছে','Sale saved successfully'));
+    }catch(err){
+      toast(err.message||T('তথ্য যাচাই করুন','Please check the information'));
+    }
+  };
+}
+
 function returns(){let rows=db.returns.slice().reverse().map(x=>`<tr><td>${esc(x.ref)}</td><td>${dateFmt(x.date)}</td><td>${x.type==='sale'?T('বিক্রয় রিটার্ন','Sales return'):T('ক্রয় রিটার্ন','Purchase return')}</td><td>${esc(x.productName||'—')}</td><td>${x.qty}</td><td>${money(x.amount)}</td><td>${x.restock?T('স্টকে ফিরেছে','Restocked'):T('ড্যামেজ','Damaged')}</td></tr>`).join('');return pageHead(T('রিটার্ন ও এক্সচেঞ্জ','Returns & exchanges'),T('মূল লেনদেনের ইতিহাস অক্ষত রেখে রিটার্ন রেকর্ড করুন','Record returns without deleting original transactions'),'+ '+T('নতুন রিটার্ন','New return'),'addReturn')+`<div class="notice">${T('এক্সচেঞ্জ করতে প্রথমে পুরোনো বিক্রয়ের রিটার্ন নিন, এরপর নতুন বিক্রয় তৈরি করুন। দুই রেকর্ডেই মূল ইতিহাস থাকবে।','For an exchange, return the original sale first, then create a new sale. Both records remain in history.')}</div><div class="panel" style="margin-top:15px"><h3>${T('রিটার্ন হিস্টোরি','Return history')}</h3>${table([T('রেফারেন্স','Reference'),T('তারিখ','Date'),T('ধরন','Type'),T('পণ্য','Product'),T('পরিমাণ','Qty'),T('মূল্য','Amount'),T('স্ট্যাটাস','Status')],rows)}</div>`}
 function returnForm(saleId){let sale=db.sales.find(x=>x.id===saleId);let saleOptions=db.sales.filter(x=>x.qty>(x.returned||0)).map(x=>({value:x.id,label:x.invoice+' · '+x.productName+' · '+x.qty}));let purchaseOptions=db.purchases.flatMap(p=>p.lines.map((l,i)=>({value:p.id+'|'+i,label:p.invoice+' · '+l.productName+' · '+l.variantName+' · '+l.qty})));modal(T('নতুন রিটার্ন','New return'),`<div class="form-grid">${sel(T('রিটার্নের ধরন','Return type'),'type',[{value:'sale',label:T('বিক্রয় রিটার্ন','Sales return')},{value:'purchase',label:T('ক্রয় রিটার্ন','Purchase return')}])}<div class="field-wrap full"><label>${T('মূল ইনভয়েস','Original invoice')}</label><select class="field" name="refId" required><optgroup label="${T('বিক্রয়','Sales')}">${saleOptions.map(o=>`<option value="sale|${o.value}" ${sale?.id===o.value?'selected':''}>${esc(o.label)}</option>`).join('')}</optgroup><optgroup label="${T('ক্রয়','Purchases')}">${purchaseOptions.map(o=>`<option value="purchase|${o.value}">${esc(o.label)}</option>`).join('')}</optgroup></select></div>${fld(T('রিটার্ন পরিমাণ','Return quantity'),'qty','number',1,true,'min="1" step="1"')}${sel(T('বিক্রয় রিটার্নে স্টক?','Restock returned sale item?'),'restock',[{value:'yes',label:T('হ্যাঁ, বিক্রয়যোগ্য','Yes, saleable')},{value:'no',label:T('না, ড্যামেজ','No, damaged')}])}${fld(T('তারিখ','Date'),'date','date',today())}${full(T('কারণ','Reason'),'reason')}</div><div class="notice">${T('ক্রয় রিটার্নে ক্রয় ইনভয়েসের landed unit cost অনুযায়ী স্টক ও সাপ্লায়ার বকেয়া সমন্বয় হবে।','Purchase returns reverse stock at the original landed unit cost and reduce supplier due.')}</div>`,fd=>{let parts=fd.get('refId').split('|'),kind=parts[0],ref=parts.slice(1).join('|'),q=Math.floor(num(fd.get('qty')));if(!q)throw Error('Invalid quantity');if(kind==='sale'){let s=db.sales.find(x=>x.id===ref);if(!s||q>s.qty-(s.returned||0))throw Error(T('রিটার্ন পরিমাণ বাকি বিক্রয়ের বেশি','Return exceeds remaining sold quantity'));s.returned=(s.returned||0)+q;let v=getV(s.variantId),cost=q*s.unitCostSnapshot,amount=q*(s.net/s.qty),restock=fd.get('restock')==='yes';if(restock)v.stock=num(v.stock)+q;db.returns.push({id:uid(),ref:'RET-'+Date.now().toString().slice(-7),type:'sale',saleId:s.id,date:fd.get('date'),variantId:v.id,productName:s.productName,qty:q,cost,amount,restock,reason:fd.get('reason')});db.movements.push({id:uid(),type:'sale-return',variantId:v.id,qty:restock?q:0,date:fd.get('date'),ref:s.invoice})}else{let [pid,idx]=ref.split('|'),pur=db.purchases.find(x=>x.id===pid),line=pur?.lines[Number(idx)];if(!line||q>line.qty-(line.returned||0))throw Error(T('রিটার্ন পরিমাণ ক্রয় লাইনের বাকি পরিমাণের বেশি','Return exceeds remaining purchase quantity'));let v=getV(line.variantId);if(q>num(v.stock))throw Error(T('বর্তমান স্টক থেকে এত পরিমাণ ফেরত দেওয়া সম্ভব নয়','Not enough current stock for this purchase return'));line.returned=(line.returned||0)+q;v.stock=num(v.stock)-q;let amount=q*line.unitLanded;db.returns.push({id:uid(),ref:'PRT-'+Date.now().toString().slice(-7),type:'purchase',purchaseId:pur.id,supplierId:pur.supplierId,date:fd.get('date'),variantId:v.id,productName:line.productName,qty:q,cost:amount,amount,restock:false,reason:fd.get('reason')});db.movements.push({id:uid(),type:'purchase-return',variantId:v.id,qty:-q,date:fd.get('date'),ref:pur.invoice})}})}
 function expensesPage(){let rows=db.expenses.slice().reverse().map(x=>`<tr><td>${dateFmt(x.date)}</td><td>${esc(x.category)}</td><td>${esc(x.note||'—')}</td><td>${money(x.amount)}</td><td><button class="icon-btn" data-expense-delete="${x.id}">×</button></td></tr>`).join('');return pageHead(T('পরিচালন খরচ','Operating expenses'),T('ক্রয়মূল্যের বাইরে ব্যবসা পরিচালনার খরচ','Business operating costs outside inventory purchases'),'+ '+T('নতুন খরচ','Add expense'),'addExpense')+`<div class="stats">${stat(T('মোট পরিচালন খরচ','Total operating expenses'),money(expenseTotal()))}</div>${table([T('তারিখ','Date'),T('খাত','Category'),T('বিবরণ','Description'),T('পরিমাণ','Amount'),T('কাজ','Action')],rows)}`}
