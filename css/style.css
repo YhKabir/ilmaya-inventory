@@ -52,3 +52,10 @@
 
 /* Product cards: show selling price only; landed cost remains in purchase records */
 .product-card-selling-only{grid-template-columns:1fr!important}
+
+/* Login screen */
+.login-screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--ivory)}
+.login-card{width:min(400px,100%);background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:24px;box-shadow:var(--shadow)}
+.login-brand{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.login-brand h2{margin:0;font-size:18px;color:var(--burgundy)}
+.login-brand small{color:var(--muted)}
