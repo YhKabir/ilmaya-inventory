@@ -85,32 +85,115 @@ function userForm(){modal(T('ইউজার যোগ','Add user'),`<div class=
 function settings(){return pageHead(T('সেটিংস ও ব্যাকআপ','Settings & backup'),T('ব্যবসার নাম, ডেটা ব্যাকআপ ও অ্যাক্টিভিটি লগ','Business settings, data backup and audit trail'))+`<div class="grid-2"><div class="panel"><h3>${T('ব্যবসার তথ্য','Business information')}</h3><div class="summary-row"><span>${T('ব্র্যান্ড','Brand')}</span><b>ILMAYA — FASHION</b></div><div class="summary-row"><span>${T('মুদ্রা','Currency')}</span><b>BDT (৳)</b></div><div class="summary-row"><span>${T('ডেটা সংরক্ষণ','Storage')}</span><b>${T('এই ব্রাউজার','This browser')}</b></div><p class="mini">${T('একই ডিভাইস/ব্রাউজারে ডেটা থাকে। অন্য ডিভাইসে স্বয়ংক্রিয়ভাবে যাবে না।','Data stays in this browser and does not sync to other devices.')}</p><div class="quick-actions"><button class="btn" id="backup">${T('ব্যাকআপ ডাউনলোড','Download backup')}</button><label class="btn secondary" for="restoreFile">${T('ব্যাকআপ রিস্টোর','Restore backup')}</label><input id="restoreFile" type="file" accept="application/json" hidden></div></div><div class="panel"><h3>${T('অ্যাক্টিভিটি লগ','Activity log')}</h3>${table([T('সময়','Time'),T('ইউজার','User'),T('কাজ','Action'),T('বিবরণ','Details')],db.audit.slice(0,12).map(a=>`<tr><td>${new Date(a.at).toLocaleString()}</td><td>${esc(a.user)}</td><td>${esc(a.action)}</td><td>${esc(a.details)}</td></tr>`).join(''))}</div></div><div class="panel"><h3>${T('ডেমো ডেটা','Demo data')}</h3><button class="btn danger" id="resetData">${T('সব ডেটা রিসেট করুন','Reset all data')}</button></div>`}
 function adjustStock(vid){let v=getV(vid),p=getP(vid);modal(T('স্টক সমন্বয়','Stock adjustment'),`<p><b>${esc(p.name)}</b> · ${esc(v.color)}/${esc(v.size)} · ${T('বর্তমান স্টক','Current stock')}: ${v.stock}</p><div class="form-grid">${sel(T('ধরন','Type'),'type',[{value:'add',label:T('স্টক যোগ','Add stock')},{value:'remove',label:T('স্টক কমানো','Remove stock')}])}${fld(T('পরিমাণ','Quantity'),'qty','number',1,true,'min="1" step="1"')}${full(T('কারণ','Reason'),'reason')}</div>`,fd=>{let q=Math.floor(num(fd.get('qty'))),delta=fd.get('type')==='add'?q:-q;if(!q||v.stock+delta<0)throw Error('Invalid stock adjustment');v.stock+=delta;db.movements.push({id:uid(),type:'adjustment',variantId:vid,qty:delta,date:today(),ref:fd.get('reason')})})}
 function exportCSV(name,rows){let csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\n'),a=document.createElement('a'),url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}function backup(){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=url;a.download='ilmaya-backup-'+today()+'.json';a.click();URL.revokeObjectURL(url)}
-function render(){const L=labels(),idx=lang==='bn'?0:1;const title=L[page];$('#pageTitle').textContent=Array.isArray(title)?(title[idx]||title[0]||'ILMAYA'):'ILMAYA';$('#today').textContent=dateFmt(today());document.querySelectorAll('.nav').forEach(n=>{const key=n.dataset.page,items=L[key];n.classList.toggle('active',key===page);const sp=n.querySelector('span');if(sp&&Array.isArray(items))sp.textContent=items[idx]||items[0]||key||''});const localEl=document.querySelector('[data-i=local]'),offlineEl=document.querySelector('[data-i=offline]');if(localEl)localEl.textContent=T('লোকাল ডেটাবেস','Local database');if(offlineEl)offlineEl.textContent=T('অফলাইন-রেডি','Offline-ready');const views={dashboard,products,suppliers,purchases,sales,returns,expenses:expensesPage,reports,users,settings};if(typeof views[page]!=='function')page='dashboard';const content=views[page]();$('#pageContent').innerHTML=content;wire()}
+function render(){if(!isAuthorizedStaff){applyAccessMode();return;}const L=labels(),idx=lang==='bn'?0:1;const title=L[page];$('#pageTitle').textContent=Array.isArray(title)?(title[idx]||title[0]||'ILMAYA'):'ILMAYA';$('#today').textContent=dateFmt(today());document.querySelectorAll('.nav').forEach(n=>{const key=n.dataset.page,items=L[key];n.classList.toggle('active',key===page);const sp=n.querySelector('span');if(sp&&Array.isArray(items))sp.textContent=items[idx]||items[0]||key||''});const localEl=document.querySelector('[data-i=local]'),offlineEl=document.querySelector('[data-i=offline]');if(localEl)localEl.textContent=T('লোকাল ডেটাবেস','Local database');if(offlineEl)offlineEl.textContent=T('অফলাইন-রেডি','Offline-ready');const views={dashboard,products,suppliers,purchases,sales,returns,expenses:expensesPage,reports,users,settings};if(typeof views[page]!=='function')page='dashboard';const content=views[page]();$('#pageContent').innerHTML=content;wire()}
 function wire(){const on=(id,fn)=>{let e=$(id);if(e)e.onclick=fn};on('#addProduct',()=>productForm());on('#addSupplier',()=>supplierForm());on('#addPurchase',()=>purchaseForm());on('#addSale',()=>saleForm());$('#pageContent').querySelectorAll('[data-open-purchase]').forEach(b=>b.addEventListener('click',()=>purchaseForm()));$('#pageContent').querySelectorAll('[data-open-sale]').forEach(b=>b.addEventListener('click',()=>saleForm()));on('#addExpense',()=>expenseForm());on('#addReturn',()=>returnForm());on('#addUser',()=>userForm());on('#exportSales',()=>exportCSV('ilmaya-sales.csv',[['Invoice','Date','Product','Variant','Qty','Sales','COGS','Profit'],...db.sales.map(s=>[s.invoice,s.date,s.productName,s.variantName,s.qty,s.net,s.cogs,s.net-s.cogs])]));on('#exportStock',()=>exportCSV('ilmaya-stock.csv',[['Product','Color','Size','SKU','Stock','Average cost','Value'],...allVariants().map(v=>[v.product.name,v.color,v.size,v.sku,v.stock,v.avgCost,v.stock*v.avgCost])]));on('#exportLedger',()=>exportCSV('ilmaya-suppliers.csv',[['Supplier','Phone','Due'],...db.suppliers.map(s=>[s.name,s.phone,supplierDue(s.id)])]));on('#backup',backup);on('#resetData',()=>{if(confirm(T('সব লোকাল ডেটা মুছে ডেমো ডেটা ফিরিয়ে আনবেন?','Delete all local data and restore demo data?'))){db=seed();save();render();toast(T('রিসেট হয়েছে','Reset complete'))}});$('#pageContent').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));$('#pageContent').querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct)));$('#pageContent').querySelectorAll('[data-delete-product]').forEach(b=>b.onclick=()=>{let p=db.products.find(x=>x.id===b.dataset.deleteProduct);if(!p)return;let used=db.purchases.some(x=>x.lines.some(l=>l.variantId&&p.variants.some(v=>v.id===l.variantId)))||db.sales.some(x=>p.variants.some(v=>v.id===x.variantId))||db.movements.some(x=>p.variants.some(v=>v.id===x.variantId));if(used){p.active=false;toast(T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে','Product has transaction history, so it was deactivated'))}else{if(!confirm(T('এই পণ্যটি মুছে ফেলবেন?','Delete this product?')))return;db.products=db.products.filter(x=>x.id!==p.id)}save();render()});$('#pageContent').querySelectorAll('[data-purchase-detail]').forEach(b=>b.onclick=()=>purchaseDetail(b.dataset.purchaseDetail));$('#pageContent').querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust));$('#pageContent').querySelectorAll('[data-supplier-edit]').forEach(b=>b.onclick=()=>supplierForm(db.suppliers.find(s=>s.id===b.dataset.supplierEdit)));$('#pageContent').querySelectorAll('[data-supplier-pay]').forEach(b=>b.onclick=()=>supplierPay(db.suppliers.find(s=>s.id===b.dataset.supplierPay)));$('#pageContent').querySelectorAll('[data-supplier-ledger]').forEach(b=>b.onclick=()=>supplierLedger(db.suppliers.find(s=>s.id===b.dataset.supplierLedger)));$('#pageContent').querySelectorAll('[data-sale-return]').forEach(b=>b.onclick=()=>returnForm(b.dataset.saleReturn));$('#pageContent').querySelectorAll('[data-expense-delete]').forEach(b=>b.onclick=()=>{if(confirm(T('এই খরচ মুছবেন?','Delete this expense?'))){db.expenses=db.expenses.filter(x=>x.id!==b.dataset.expenseDelete);save();render()}});let q=$('#productSearch'),f=$('#productFilter');if(q)q.oninput=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };if(f)f.onchange=()=>{ $('#productTable').innerHTML=productTable(q.value,f.value); bindProductActions() };$('#pageContent').querySelectorAll('.remove-line').forEach(b=>b.onclick=()=>b.closest('.variant-row,.line-row').remove());let restore=$('#restoreFile');if(restore)restore.onchange=async()=>{let file=restore.files[0];if(!file)return;try{let data=JSON.parse(await file.text());if(!data.products||!data.suppliers)throw Error('Invalid backup');if(confirm(T('বর্তমান ডেটা ব্যাকআপ দিয়ে প্রতিস্থাপন করবেন?','Replace current data with backup?'))){db=data;save();render();toast(T('ব্যাকআপ রিস্টোর হয়েছে','Backup restored'))}}catch(e){toast(T('ব্যাকআপ ফাইলটি সঠিক নয়','Invalid backup file'))}}}
 function bindProductActions(){ $('#productTable')?.querySelectorAll('[data-edit-product]').forEach(b=>b.onclick=()=>productForm(db.products.find(p=>p.id===b.dataset.editProduct))); $('#productTable')?.querySelectorAll('[data-adjust]').forEach(b=>b.onclick=()=>adjustStock(b.dataset.adjust)); }
 function go(p){page=p;$('.sidebar').classList.remove('open');render()}$('#sideNav').addEventListener('click',e=>{let b=e.target.closest('[data-page]');if(b)go(b.dataset.page)});$('#langBtn').onclick=()=>{lang=lang==='bn'?'en':'bn';$('#langBtn').textContent=lang==='bn'?'EN':'বাং';render()};$('#menuBtn').onclick=()=>$('.sidebar').classList.toggle('open');document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#modalRoot').innerHTML=''});
+const OWNER_EMAILS=['myahyabd20@gmail.com','owner@ilmaya.local'];
+let currentFirebaseUser=null;
+let isAuthorizedStaff=false;
+
+function checkUserAuthorized(user){
+  if(!user||!user.email)return false;
+  const email=user.email.trim().toLowerCase();
+  if(OWNER_EMAILS.includes(email))return true;
+  return (db.users||[]).some(u=>u.active!==false && String(u.email||'').trim().toLowerCase()===email);
+}
+
+function publicCatalogView(){
+  const items=db.products.filter(p=>p.active!==false);
+  return `<div class="public-hero"><div><h1>ILMAYA — FASHION</h1><p>${T('আমাদের সর্বশেষ কালেকশন ও পণ্যসমূহ দেখুন','Explore our latest fashion collection & products')}</p></div><span class="public-badge">${items.length} ${T('টি পণ্য','Products')}</span></div><div class="toolbar"><input class="field search" id="publicProductSearch" placeholder="${T('পণ্যের নাম খুঁজুন...','Search products...')}"></div><div id="publicProductGrid">${publicProductCards('')}</div>`;
+}
+
+function publicProductCards(q=''){
+  const cards=[];
+  db.products.filter(p=>p.active!==false).forEach(p=>{
+    const search=[p.name,p.code,p.category,...(p.variants||[]).flatMap(v=>[v.color,v.size])].join(' ').toLowerCase();
+    if(q&&!search.includes(q.toLowerCase()))return;
+    const variants=p.variants||[];
+    const stock=variants.reduce((a,v)=>a+num(v.stock),0);
+    const stockCost=variants.reduce((a,v)=>a+(num(v.stock)*num(v.avgCost)),0);
+    const avg=stock?stockCost/stock:(variants.length?variants.reduce((a,v)=>a+num(v.avgCost),0)/variants.length:0);
+    const selling=Math.round(avg*1.25);
+    const image=(p.images&&p.images.length?p.images[0]:p.image)||'';
+    const imageHtml=image?`<img class="product-card-image" src="${image}" alt="${esc(p.name)}">`:`<div class="product-card-placeholder"><span>ILMAYA</span></div>`;
+    const colors=[...new Set(variants.map(v=>v.color).filter(Boolean))].join(', ');
+    const sizes=[...new Set(variants.map(v=>v.size).filter(Boolean))].join(', ');
+    const stockBadge=stock>0?`<b style="color:#28734b">${T('স্টকে আছে','In Stock')}</b>`:`<b style="color:#b42318">${T('স্টক শেষ','Out of Stock')}</b>`;
+    cards.push(`<article class="product-card"><div class="product-card-media">${imageHtml}</div><div class="product-card-body"><h3 class="product-card-title">${esc(p.name)}</h3>${colors?`<div class="mini" style="margin-bottom:4px;">${T('রং','Color')}: ${esc(colors)}</div>`:''}${sizes?`<div class="mini" style="margin-bottom:8px;">${T('সাইজ','Size')}: ${esc(sizes)}</div>`:''}<div class="product-card-prices product-card-selling-only"><div><small>${T('মূল্য','Price')}</small><strong class="selling-price">${selling>0?money(selling):T('যোগাযোগ করুন','Contact for price')}</strong></div></div><div class="product-card-stock"><span>${T('অবস্থা','Availability')}</span>${stockBadge}</div></div></article>`);
+  });
+  return cards.length?`<div class="product-card-grid">${cards.join('')}</div>`:`<div class="empty-state">${T('এখনো কোনো পণ্য প্রকাশিত হয়নি','No products available right now')}</div>`;
+}
+
+function applyAccessMode(){
+  isAuthorizedStaff=checkUserAuthorized(currentFirebaseUser);
+  const openAuthBtn=$('#openAuthBtn'), logoutBtn=$('#logoutBtn'), badge=$('#userStatusBadge');
+  if(currentFirebaseUser){
+    if(openAuthBtn)openAuthBtn.style.display='none';
+    if(logoutBtn)logoutBtn.style.display='inline-flex';
+    if(badge){
+      badge.style.display='inline-block';
+      badge.textContent=(currentFirebaseUser.displayName||currentFirebaseUser.email)+(isAuthorizedStaff?' (Admin)':'');
+    }
+  }else{
+    if(openAuthBtn)openAuthBtn.style.display='inline-flex';
+    if(logoutBtn)logoutBtn.style.display='none';
+    if(badge)badge.style.display='none';
+  }
+
+  if(isAuthorizedStaff){
+    document.body.classList.remove('public-mode');
+    render();
+  }else{
+    document.body.classList.add('public-mode');
+    $('#pageTitle').textContent=T('পণ্য ক্যাটালগ','Product Catalogue');
+    $('#today').textContent=dateFmt(today());
+    $('#pageContent').innerHTML=publicCatalogView();
+    const pq=$('#publicProductSearch');
+    if(pq)pq.oninput=()=>{$('#publicProductGrid').innerHTML=publicProductCards(pq.value)};
+  }
+}
 
 function initAuthGate(){
-  const loginScreen=$('#loginScreen'), loginForm=$('#loginForm'), loginError=$('#loginError'), shell=$('.app-shell');
-  const hasFirebase=window.firebase && window.ILMAYA_FIREBASE_CONFIG && window.ILMAYA_FIREBASE_CONFIG.apiKey && !String(window.ILMAYA_FIREBASE_CONFIG.apiKey).startsWith('YOUR_');
+  const authModal=$('#authModal'), openAuthBtn=$('#openAuthBtn'), closeAuthModal=$('#closeAuthModal');
+  const tabLogin=$('#tabLogin'), tabSignup=$('#tabSignup');
+  const loginForm=$('#loginForm'), signupForm=$('#signupForm');
+  const loginError=$('#loginError'), signupError=$('#signupError');
+  const logoutBtn=$('#logoutBtn');
 
+  const showAuthModal=(mode='login')=>{
+    if(!authModal)return;
+    authModal.style.display='flex';
+    loginError.textContent='';
+    signupError.textContent='';
+    if(mode==='signup'){
+      tabSignup.classList.add('active'); tabLogin.classList.remove('active');
+      signupForm.style.display='block'; loginForm.style.display='none';
+      $('#authModalTitle').textContent=T('নতুন অ্যাকাউন্ট তৈরি করুন','Create an Account');
+    }else{
+      tabLogin.classList.add('active'); tabSignup.classList.remove('active');
+      loginForm.style.display='block'; signupForm.style.display='none';
+      $('#authModalTitle').textContent=T('অ্যাকাউন্টে লগিন করুন','Login to Account');
+    }
+  };
+  const hideAuthModal=()=>{if(authModal)authModal.style.display='none'};
+
+  if(openAuthBtn)openAuthBtn.onclick=()=>showAuthModal('login');
+  if(closeAuthModal)closeAuthModal.onclick=hideAuthModal;
+  if(authModal)authModal.addEventListener('click',e=>{if(e.target===authModal)hideAuthModal()});
+  if(tabLogin)tabLogin.onclick=()=>showAuthModal('login');
+  if(tabSignup)tabSignup.onclick=()=>showAuthModal('signup');
+
+  const hasFirebase=window.firebase && window.ILMAYA_FIREBASE_CONFIG && window.ILMAYA_FIREBASE_CONFIG.apiKey && !String(window.ILMAYA_FIREBASE_CONFIG.apiKey).startsWith('YOUR_');
   if(!hasFirebase){
-    if(loginScreen)loginScreen.style.display='none';
-    if(shell)shell.style.display='flex';
-    save();render();
+    applyAccessMode();
     return;
   }
 
   if(!firebase.apps.length)firebase.initializeApp(window.ILMAYA_FIREBASE_CONFIG);
   const auth=firebase.auth();
 
-  const topActions=$('.top-actions');
-  if(topActions && !$('#logoutBtn')){
-    const btn=document.createElement('button');
-    btn.type='button'; btn.id='logoutBtn'; btn.className='lang-btn'; btn.textContent='Logout';
-    btn.onclick=()=>auth.signOut();
-    topActions.appendChild(btn);
-  }
+  if(logoutBtn)logoutBtn.onclick=async()=>{await auth.signOut();toast(T('লগআউট হয়েছে','Logged out'))};
 
   if(loginForm){
     loginForm.onsubmit=async e=>{
@@ -118,24 +201,43 @@ function initAuthGate(){
       loginError.textContent='';
       const email=$('#loginEmail').value.trim(), pass=$('#loginPassword').value;
       try{
-        await auth.signInWithEmailAndPassword(email,pass);
+        const cred=await auth.signInWithEmailAndPassword(email,pass);
+        hideAuthModal();
+        if(!checkUserAuthorized(cred.user)){
+          toast(T('লগিন হয়েছে, তবে আপনার অ্যাডমিন পারমিশন নেই—শুধু প্রোডাক্ট পেজ দেখতে পারবেন।','Signed in as guest—only product catalog is visible.'));
+        }else{
+          toast(T('স্বাগতম! অ্যাডমিন ড্যাশবোর্ডে প্রবেশ করেছেন।','Welcome back!'));
+        }
       }catch(err){
-        loginError.textContent=err.message||'লগিন ব্যর্থ হয়েছে';
+        loginError.textContent=err.message||T('ইমেইল বা পাসওয়ার্ড ভুল হয়েছে','Login failed');
+      }
+    };
+  }
+
+  if(signupForm){
+    signupForm.onsubmit=async e=>{
+      e.preventDefault();
+      signupError.textContent='';
+      const name=$('#signupName').value.trim(), email=$('#signupEmail').value.trim(), pass=$('#signupPassword').value;
+      try{
+        const cred=await auth.createUserWithEmailAndPassword(email,pass);
+        if(name && cred.user)await cred.user.updateProfile({displayName:name});
+        hideAuthModal();
+        if(!checkUserAuthorized(cred.user)){
+          toast(T('অ্যাকাউন্ট তৈরি হয়েছে! Owner পারমিশন দিলে ড্যাশবোর্ড অ্যাক্সেস পাবেন।','Account created! Ask the Owner for admin permission.'));
+        }else{
+          toast(T('Owner অ্যাকাউন্ট তৈরি ও লগিন সফল হয়েছে!','Owner account created and signed in!'));
+        }
+      }catch(err){
+        signupError.textContent=err.message||T('অ্যাকাউন্ট তৈরি ব্যর্থ হয়েছে','Sign up failed');
       }
     };
   }
 
   auth.onAuthStateChanged(user=>{
-    if(user){
-      if(loginScreen)loginScreen.style.display='none';
-      if(shell)shell.style.display='flex';
-      save();render();
-    }else{
-      if(shell)shell.style.display='none';
-      if(loginScreen)loginScreen.style.display='flex';
-    }
+    currentFirebaseUser=user||null;
+    applyAccessMode();
   });
 }
-initAuthGate();
-if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+initAuthGate();if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
