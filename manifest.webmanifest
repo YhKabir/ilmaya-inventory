@@ -2,15 +2,22 @@
   "name": "ILMAYA — FASHION Inventory",
   "short_name": "ILMAYA FASHION",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#fff8f0",
   "theme_color": "#650b2c",
   "icons": [
     {
-      "src": "assets/favicon.svg",
+      "src": "./favicon.svg?v=3",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./favicon.svg?v=3",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
