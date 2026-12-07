@@ -59,3 +59,18 @@
 .login-brand{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 .login-brand h2{margin:0;font-size:18px;color:var(--burgundy)}
 .login-brand small{color:var(--muted)}
+
+/* Public Storefront & Auth UI */
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#f7ecee;padding:4px;border-radius:10px;margin-bottom:16px}
+.auth-tab{border:0;background:transparent;padding:9px;border-radius:8px;font:inherit;font-weight:650;color:var(--muted);cursor:pointer}
+.auth-tab.active{background:var(--burgundy);color:#fff}
+.user-badge{font-size:12px;font-weight:650;color:var(--burgundy);background:var(--rose);padding:6px 10px;border-radius:20px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.public-mode .sidebar,body.public-mode .menu-btn,body.public-mode .offline-pill{display:none!important}
+body.public-mode .topbar{padding:0 20px}
+.public-brand-bar{display:none;align-items:center;gap:10px}
+body.public-mode .public-brand-bar{display:flex}
+body.public-mode .page-meta{display:none}
+.public-hero{background:linear-gradient(135deg,#650b2c,#8d1744);color:#fff8f0;padding:24px 22px;border-radius:16px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.public-hero h1{margin:0 0 4px;font-size:22px;color:#fff8f0}
+.public-hero p{margin:0;color:#f3dce0;font-size:13px}
+.public-badge{background:#d8b66a;color:#30232a;font-weight:750;font-size:11px;padding:5px 11px;border-radius:20px}
