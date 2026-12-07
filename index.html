@@ -5,29 +5,60 @@
 <meta name="theme-color" content="#650b2c"><meta name="description" content="ILMAYA Fashion Inventory Management">
 <title>ILMAYA — FASHION | Inventory</title>
 <link rel="icon" type="image/png" sizes="512x512" href="assets/ilmaya-favicon.png"><link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css?v=20261207-6">
+<link rel="stylesheet" href="css/style.css?v=20261207-7">
 </head>
 <body>
-<div id="loginScreen" class="login-screen" style="display:none;">
-  <form id="loginForm" class="login-card">
-    <div class="login-brand">
-      <img src="assets/ilmaya-favicon.png" alt="ILMAYA" class="brand-logo">
-      <div>
-        <h2>ILMAYA — FASHION</h2>
-        <small>অ্যাকাউন্টে লগিন করুন</small>
+<div id="authModal" class="modal-backdrop" style="display:none;z-index:50;">
+  <div class="modal" style="width:min(420px,100%);">
+    <div class="modal-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="assets/ilmaya-favicon.png" alt="ILMAYA" class="brand-logo" style="width:42px;height:44px;">
+        <div>
+          <h2 id="authModalTitle" style="margin:0;font-size:17px;">অ্যাকাউন্টে লগিন করুন</h2>
+          <small class="muted" id="authModalSub">Owner ও অনুমোদিত ইউজারদের জন্য</small>
+        </div>
       </div>
+      <button class="close" type="button" id="closeAuthModal">×</button>
     </div>
-    <div class="field-wrap">
-      <label>ইমেইল *</label>
-      <input class="field" id="loginEmail" type="email" required placeholder="myahyabd20@gmail.com">
+
+    <div class="auth-tabs">
+      <button type="button" class="auth-tab active" id="tabLogin">লগিন</button>
+      <button type="button" class="auth-tab" id="tabSignup">নতুন অ্যাকাউন্ট তৈরি</button>
     </div>
-    <div class="field-wrap" style="margin-top:12px;">
-      <label>পাসওয়ার্ড *</label>
-      <input class="field" id="loginPassword" type="password" required placeholder="••••••••">
-    </div>
-    <p id="loginError" class="danger-text mini" style="margin:10px 0 0;min-height:18px;"></p>
-    <button class="btn" type="submit" id="loginSubmitBtn" style="width:100%;margin-top:14px;">লগিন করুন</button>
-  </form>
+
+    <form id="loginForm">
+      <div class="field-wrap">
+        <label>ইমেইল *</label>
+        <input class="field" id="loginEmail" type="email" required placeholder="you@example.com">
+      </div>
+      <div class="field-wrap" style="margin-top:12px;">
+        <label>পাসওয়ার্ড *</label>
+        <input class="field" id="loginPassword" type="password" required placeholder="••••••••">
+      </div>
+      <p id="loginError" class="danger-text mini" style="margin:10px 0 0;min-height:18px;"></p>
+      <button class="btn" type="submit" id="loginSubmitBtn" style="width:100%;margin-top:10px;">লগিন করুন</button>
+    </form>
+
+    <form id="signupForm" style="display:none;">
+      <div class="field-wrap">
+        <label>আপনার নাম *</label>
+        <input class="field" id="signupName" type="text" required placeholder="যেমন: Yahya Hussain">
+      </div>
+      <div class="field-wrap" style="margin-top:10px;">
+        <label>ইমেইল *</label>
+        <input class="field" id="signupEmail" type="email" required placeholder="you@example.com">
+      </div>
+      <div class="field-wrap" style="margin-top:10px;">
+        <label>পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *</label>
+        <input class="field" id="signupPassword" type="password" minlength="6" required placeholder="••••••••">
+      </div>
+      <div class="notice" style="margin-top:12px;">
+        অ্যাকাউন্ট তৈরি করার পর কেবল <b>Owner</b> বা অনুমোদিত ইমেইলগুলোই ইনভেন্টরি ম্যানেজমেন্ট প্যানেলে প্রবেশ করতে পারবেন। সাধারণ ইউজাররা কেবল পণ্যের ক্যাটালগ দেখতে পারবেন।
+      </div>
+      <p id="signupError" class="danger-text mini" style="margin:8px 0 0;min-height:18px;"></p>
+      <button class="btn" type="submit" id="signupSubmitBtn" style="width:100%;margin-top:8px;">অ্যাকাউন্ট তৈরি করুন</button>
+    </form>
+  </div>
 </div>
 
 <div class="app-shell">
@@ -48,12 +79,29 @@
   <div class="side-foot"><span class="dot"></span><span data-i="local">লোকাল ডেটাবেস</span><small id="syncState">এই ডিভাইসে সংরক্ষিত</small></div>
 </aside>
 <main class="main">
-<header class="topbar"><button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button><div class="page-meta"><b id="pageTitle">ড্যাশবোর্ড</b><small id="today"></small></div><div class="top-actions"><span class="offline-pill">● <span data-i="offline">অফলাইন-রেডি</span></span><button class="lang-btn" id="langBtn">EN</button></div></header>
+<header class="topbar"><div class="public-brand-bar"><img src="assets/ilmaya-favicon.png" alt="ILMAYA" style="width:38px;height:40px;object-fit:contain;"><div><b style="font-size:16px;letter-spacing:.5px;">ILMAYA — FASHION</b><small>Product Catalogue</small></div></div><button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button><div class="page-meta"><b id="pageTitle">ড্যাশবোর্ড</b><small id="today"></small></div><div class="top-actions"><span class="offline-pill">● <span data-i="offline">অফলাইন-রেডি</span></span><button class="lang-btn" id="langBtn">EN</button><span id="userStatusBadge" class="user-badge" style="display:none;"></span><button class="btn" id="openAuthBtn" style="min-height:36px;padding:7px 14px;font-size:13px;">লগিন</button><button class="lang-btn" id="logoutBtn" style="display:none;">লগআউট</button></div></header>
 <section id="pageContent" class="content"></section>
 </main></div>
 <div id="modalRoot"></div><div id="toast" class="toast" role="status"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="js/firebase-config.js"></script>
-<script src="js/app.js?v=20261207-6"></script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js";
+  const firebaseConfig = window.ILMAYA_FIREBASE_CONFIG || {
+    apiKey: "AIzaSyA1A7XgLmBdLeCGb4l0i9mGBZ2zqdl3AC4",
+    authDomain: "ilmaya-fashion.firebaseapp.com",
+    projectId: "ilmaya-fashion",
+    storageBucket: "ilmaya-fashion.firebasestorage.app",
+    messagingSenderId: "335515044835",
+    appId: "1:335515044835:web:d772c8b4508888b09b6ed6",
+    measurementId: "G-967C11X4HD"
+  };
+  try {
+    const app = initializeApp(firebaseConfig, "ilmaya-analytics");
+    if (location.protocol !== "file:") getAnalytics(app);
+  } catch (e) {}
+</script>
+<script src="js/app.js?v=20261207-7"></script>
 </body></html>
