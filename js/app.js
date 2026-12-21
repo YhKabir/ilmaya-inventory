@@ -25,7 +25,7 @@ function userDocId(email){
 
 async function upsertUserCloud(u){
   const fdb=getFirestore();
-  if(!fdb||!u||!u.email)return;
+  if(!fdb||!u||!u.email)return {ok:false,reason:'missing-firestore'};
   const email=u.email.trim().toLowerCase();
   try{
     await fdb.collection('users').doc(userDocId(email)).set({
@@ -37,7 +37,11 @@ async function upsertUserCloud(u){
       permissions:Array.isArray(u.permissions)?u.permissions:['sales'],
       updatedAt:new Date().toISOString()
     },{merge:true});
-  }catch(_){}
+    return {ok:true};
+  }catch(err){
+    console.warn('Firestore user sync failed:',err);
+    return {ok:false,reason:err?.code||err?.message||'firestore-error'};
+  }
 }
 
 async function deleteUserCloud(email){
@@ -110,7 +114,7 @@ function stockValue(){return db.products.reduce((s,p)=>s+(productStock(p)*produc
 function saleTotal(){return db.sales.reduce((s,x)=>s+x.net,0)-db.returns.filter(x=>x.type==='sale').reduce((s,x)=>s+x.amount,0)}function cogs(){return db.sales.reduce((s,x)=>s+x.cogs,0)-db.returns.filter(x=>x.type==='sale'&&x.restock).reduce((s,x)=>s+x.cost,0)}function gross(){return saleTotal()-cogs()}function expenseTotal(){return db.expenses.reduce((s,x)=>s+x.amount,0)}function supplierDue(sid){let pur=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.total,0),paid=db.purchases.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.paid,0)+db.supplierPayments.filter(x=>x.supplierId===sid).reduce((a,x)=>a+x.amount,0),ret=db.returns.filter(x=>x.type==='purchase'&&x.supplierId===sid).reduce((a,x)=>a+x.amount,0);let s=db.suppliers.find(x=>x.id===sid);return num(s?.openingDue)+pur-paid-ret}
 function labels(){return {dashboard:['ড্যাশবোর্ড','Dashboard'],products:['পণ্য ব্যবস্থাপনা','Products'],purchases:['ক্রয় ব্যবস্থাপনা','Purchases'],suppliers:['সাপ্লায়ার লেজার','Suppliers'],sales:['বিক্রয় ব্যবস্থাপনা','Sales'],returns:['রিটার্ন ও এক্সচেঞ্জ','Returns & Exchanges'],expenses:['খরচ','Expenses'],reports:['রিপোর্ট','Reports'],users:['ইউজার ও পারমিশন','Users & Permissions'],settings:['সেটিংস ও ব্যাকআপ','Settings & Backup']}}
 function moduleLabel(key){const L=labels()[key];return Array.isArray(L)?(L[lang==='bn'?0:1]||L[0]):key}
-function pageHead(title,sub,btn='',id='',extraBtns=''){return `<div class="page-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h1>${title}</h1><div class="sub">${sub||''}</div></div><div class="quick-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;margin-top:0;">${extraBtns}${btn?`<button class="btn" id="${id}" style="white-space:nowrap;">${btn}</button>`:''}</div></div>`}function stat(label,value,note=''){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td class="empty" colspan="${headers.length}">${T('এখনো কোনো তথ্য নেই','No records yet')}</td></tr>`}</tbody></table></div>`}function modal(title,body,saveFn,saveLabel){$('#modalRoot').innerHTML=`<div class="modal-backdrop" id="backdrop"><div class="modal"><div class="modal-head"><h2>${title}</h2><button class="close" type="button" id="closeModal">×</button></div><form id="modalForm">${body}<div class="modal-foot"><button type="button" class="btn secondary" id="cancelModal">${T('বাতিল','Cancel')}</button><button class="btn" type="submit">${saveLabel||T('সংরক্ষণ করুন','Save')}</button></div></form></div></div>`;const close=()=>$('#modalRoot').innerHTML='';$('#closeModal').onclick=$('#cancelModal').onclick=close;$('#backdrop').addEventListener('click',e=>{if(e.target.id==='backdrop')close()});$('#modalForm').addEventListener('click',e=>{let rm=e.target.closest('.remove-line');if(rm)rm.closest('.variant-row,.line-row')?.remove()});$('#modalForm').onsubmit=async e=>{e.preventDefault();try{await saveFn(new FormData(e.currentTarget));save();audit('Save: '+title);close();render();toast(T('সংরক্ষণ হয়েছে','Saved successfully'))}catch(err){toast(err.message||T('তথ্য যাচাই করুন','Please check the information'))}}}function fld(label,name,type='text',value='',required=true,extra=''){return `<div class="field-wrap"><label>${label}${required?' *':''}</label><input class="field" name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></div>`}function sel(label,name,opts,value=''){return `<div class="field-wrap"><label>${label} *</label><select name="${name}" required>${opts.map(o=>`<option value="${esc(o.value)}" ${o.value===value?'selected':''}>${esc(o.label)}</option>`).join('')}</select></div>`}function full(label,name,value=''){return `<div class="field-wrap full"><label>${label}</label><textarea name="${name}" rows="2">${esc(value)}</textarea></div>`}
+function pageHead(title,sub,btn='',id='',extraBtns=''){return `<div class="page-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h1>${title}</h1><div class="sub">${sub||''}</div></div><div class="quick-actions" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;margin-top:0;">${extraBtns}${btn?`<button class="btn" id="${id}" style="white-space:nowrap;">${btn}</button>`:''}</div></div>`}function stat(label,value,note=''){return `<div class="stat"><div class="stat-label">${label}</div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}function table(headers,rows){return `<div class="table-wrap"><table><thead><tr>${headers.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td class="empty" colspan="${headers.length}">${T('এখনো কোনো তথ্য নেই','No records yet')}</td></tr>`}</tbody></table></div>`}function modal(title,body,saveFn,saveLabel){$('#modalRoot').innerHTML=`<div class="modal-backdrop" id="backdrop"><div class="modal"><div class="modal-head"><h2>${title}</h2><button class="close" type="button" id="closeModal">×</button></div><form id="modalForm">${body}<div class="modal-foot"><button type="button" class="btn secondary" id="cancelModal">${T('বাতিল','Cancel')}</button><button class="btn" type="submit">${saveLabel||T('সংরক্ষণ করুন','Save')}</button></div></form></div></div>`;const close=()=>$('#modalRoot').innerHTML='';$('#closeModal').onclick=$('#cancelModal').onclick=close;$('#backdrop').addEventListener('click',e=>{if(e.target.id==='backdrop')close()});$('#modalForm').addEventListener('click',e=>{let rm=e.target.closest('.remove-line');if(rm)rm.closest('.variant-row,.line-row')?.remove()});$('#modalForm').onsubmit=async e=>{e.preventDefault();try{const msg=await saveFn(new FormData(e.currentTarget));save();audit('Save: '+title);close();render();toast(typeof msg==='string'&&msg?msg:T('সংরক্ষণ হয়েছে','Saved successfully'))}catch(err){toast(err.message||T('তথ্য যাচাই করুন','Please check the information'))}}}function fld(label,name,type='text',value='',required=true,extra=''){return `<div class="field-wrap"><label>${label}${required?' *':''}</label><input class="field" name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''} ${extra}></div>`}function sel(label,name,opts,value=''){return `<div class="field-wrap"><label>${label} *</label><select name="${name}" required>${opts.map(o=>`<option value="${esc(o.value)}" ${o.value===value?'selected':''}>${esc(o.label)}</option>`).join('')}</select></div>`}function full(label,name,value=''){return `<div class="field-wrap full"><label>${label}</label><textarea name="${name}" rows="2">${esc(value)}</textarea></div>`}
 function variantOptions(){
  let list=[];
  db.products.filter(p=>p.active).forEach(p=>{
@@ -715,7 +719,12 @@ function userForm(existing=null){
         targetRec={id:uid(),name,email,role,active,permissions};
         db.users.push(targetRec);
       }
-      await upsertUserCloud(targetRec);
+      save();
+      const cloudRes=await upsertUserCloud(targetRec);
+      if(!cloudRes||!cloudRes.ok){
+        return T('এই ব্রাউজারে সেভ হয়েছে, কিন্তু Firebase Firestore সিঙ্ক হয়নি (অন্য ডিভাইসে Seller দেখাতে পারে)।','Saved locally only — Firebase Firestore sync failed (other devices may still see Seller).');
+      }
+      return T('পারমিশন Firebase ও এই ব্রাউজারে সংরক্ষণ হয়েছে','Permissions saved locally and synced to Firebase');
     },
     isEdit?T('পারমিশন সংরক্ষণ','Save permissions'):T('সংরক্ষণ করুন','Save')
   );
