@@ -1,117 +1,36 @@
 <!doctype html>
 <html lang="bn">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#650b2c"><meta name="description" content="ILMAYA Fashion Inventory Management">
-<title>ILMAYA</title>
-<link rel="icon" type="image/png" sizes="512x512" href="assets/pwa-512.png?v=20261208-1">
-<link rel="apple-touch-icon" href="assets/pwa-192.png?v=20261208-1">
-<link rel="manifest" href="manifest.webmanifest?v=20261208-1">
-<link rel="stylesheet" href="css/style.css?v=20261207-14">
-<style>
-.perm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:8px}
-.perm-chip{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(101,11,44,.16);border-radius:10px;background:#fff;font-size:13px;cursor:pointer;user-select:none}
-.perm-chip input{accent-color:#650b2c;width:16px;height:16px;margin:0}
-.role-pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(101,11,44,.1);color:#650b2c}
-.perm-tags{display:flex;flex-wrap:wrap;gap:5px}
-.perm-tag{font-size:11px;padding:2px 7px;border-radius:6px;background:#f5eef1;color:#4a0820}
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#650b2c" />
+  <meta name="description" content="ILMAYA Fashion Inventory Management" />
+  <meta property="og:title" content="ILMAYA" />
+  <meta property="og:description" content="ILMAYA Fashion Inventory Management" />
+  <title>ILMAYA</title>
+  <link rel="icon" type="image/png" sizes="512x512" href="/assets/pwa-512.png" />
+  <link rel="apple-touch-icon" href="/assets/pwa-192.png" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
-<div id="authModal" class="modal-backdrop" style="display:none;z-index:50;">
-  <div class="modal" style="width:min(420px,100%);">
-    <div class="modal-head">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <img src="assets/ilmaya-favicon.png" alt="ILMAYA" class="brand-logo" style="width:42px;height:44px;">
-        <div>
-          <h2 id="authModalTitle" style="margin:0;font-size:17px;">অ্যাকাউন্টে লগিন করুন</h2>
-          <small class="muted" id="authModalSub">Owner ও অনুমোদিত ইউজারদের জন্য</small>
-        </div>
-      </div>
-      <button class="close" type="button" id="closeAuthModal">×</button>
-    </div>
-
-    <div class="auth-tabs">
-      <button type="button" class="auth-tab active" id="tabLogin">লগিন</button>
-      <button type="button" class="auth-tab" id="tabSignup">নতুন অ্যাকাউন্ট তৈরি</button>
-    </div>
-
-    <form id="loginForm">
-      <div class="field-wrap">
-        <label>ইমেইল *</label>
-        <input class="field" id="loginEmail" type="email" required placeholder="you@example.com">
-      </div>
-      <div class="field-wrap" style="margin-top:12px;">
-        <label>পাসওয়ার্ড *</label>
-        <input class="field" id="loginPassword" type="password" required placeholder="••••••••">
-      </div>
-      <p id="loginError" class="danger-text mini" style="margin:10px 0 0;min-height:18px;"></p>
-      <button class="btn" type="submit" id="loginSubmitBtn" style="width:100%;margin-top:10px;">লগিন করুন</button>
-    </form>
-
-    <form id="signupForm" style="display:none;">
-      <div class="field-wrap">
-        <label>আপনার নাম *</label>
-        <input class="field" id="signupName" type="text" required placeholder="যেমন: Yahya Hussain">
-      </div>
-      <div class="field-wrap" style="margin-top:10px;">
-        <label>ইমেইল *</label>
-        <input class="field" id="signupEmail" type="email" required placeholder="you@example.com">
-      </div>
-      <div class="field-wrap" style="margin-top:10px;">
-        <label>পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *</label>
-        <input class="field" id="signupPassword" type="password" minlength="6" required placeholder="••••••••">
-      </div>
-      <div class="notice" style="margin-top:12px;">
-        অ্যাকাউন্ট তৈরি করলে আপনার তথ্য <b>ইউজার ও পারমিশন</b> তালিকায় যুক্ত হবে। <b>Owner</b> আপনার রোল ও পারমিশন নির্ধারণ করার পর আপনি অনুমোদিত মডিউলগুলো ব্যবহার করতে পারবেন।
-      </div>
-      <p id="signupError" class="danger-text mini" style="margin:8px 0 0;min-height:18px;"></p>
-      <button class="btn" type="submit" id="signupSubmitBtn" style="width:100%;margin-top:8px;">অ্যাকাউন্ট তৈরি করুন</button>
-    </form>
-  </div>
-</div>
-
-<div class="app-shell">
-<aside class="sidebar" id="sidebar">
-  <div class="brand"><img src="assets/ilmaya-favicon.png" alt="ILMAYA emblem" class="brand-logo"><div class="brand-copy"><b>ILMAYA</b><small>FASHION</small></div></div>
-  <nav id="sideNav">
-    <button class="nav active" data-page="dashboard"><i>▦</i><span data-i="dashboard">ড্যাশবোর্ড</span></button>
-    <button class="nav" data-page="products"><i>◇</i><span data-i="products">পণ্য</span></button>
-    <button class="nav" data-page="purchases"><i>＋</i><span data-i="purchases">ক্রয়</span></button>
-    <button class="nav" data-page="suppliers"><i>♙</i><span data-i="suppliers">সাপ্লায়ার</span></button>
-    <button class="nav" data-page="sales"><i>↗</i><span data-i="sales">বিক্রয়</span></button>
-    <button class="nav" data-page="returns"><i>↶</i><span data-i="returns">রিটার্ন / এক্সচেঞ্জ</span></button>
-    <button class="nav" data-page="expenses"><i>−</i><span data-i="expenses">খরচ</span></button>
-    <button class="nav" data-page="reports"><i>▤</i><span data-i="reports">রিপোর্ট</span></button>
-    <button class="nav" data-page="users"><i>♧</i><span data-i="users">ইউজার ও পারমিশন</span></button>
-    <button class="nav" data-page="settings"><i>⚙</i><span data-i="settings">সেটিংস / ব্যাকআপ</span></button>
-  </nav>
-</aside>
-<main class="main">
-<header class="topbar"><div class="public-brand-bar"><img src="assets/ilmaya-favicon.png" alt="ILMAYA" style="width:38px;height:40px;object-fit:contain;"><div><b style="font-size:16px;letter-spacing:.5px;">ILMAYA — FASHION</b><small>Product Catalogue</small></div></div><button class="menu-btn" id="menuBtn" aria-label="Menu">☰</button><div class="page-meta"><b id="pageTitle">ড্যাশবোর্ড</b><small id="today"></small></div><div class="top-actions"><span class="offline-pill">● <span data-i="offline">অফলাইন-রেডি</span></span><button class="lang-btn" id="langBtn">EN</button><span id="userStatusBadge" class="user-badge" style="display:none;"></span><button class="btn" id="openAuthBtn" style="min-height:36px;padding:7px 14px;font-size:13px;">লগিন</button><button class="lang-btn" id="logoutBtn" style="display:none;">লগআউট</button></div></header>
-<section id="pageContent" class="content"></section>
-</main></div>
-<div id="modalRoot"></div><div id="toast" class="toast" role="status"></div>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="js/firebase-config.js"></script>
-<script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
-  import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js";
-  const firebaseConfig = {
-    apiKey: "AIzaSyA1A7XgLmBdLeCGb4l0i9mGBZ2zqdl3AC4",
-    authDomain: "ilmaya-fashion.firebaseapp.com",
-    projectId: "ilmaya-fashion",
-    storageBucket: "ilmaya-fashion.firebasestorage.app",
-    messagingSenderId: "335515044835",
-    appId: "1:335515044835:web:d772c8b4508888b09b6ed6",
-    measurementId: "G-967C11X4HD"
-  };
-  try {
-    const app = initializeApp(firebaseConfig, "ilmaya-analytics");
-    if (location.protocol !== "file:") getAnalytics(app);
-  } catch (e) {}
-</script>
-<script src="js/app.js?v=20261207-14"></script>
-</body></html>
+  <div id="root"></div>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (r) { r.unregister(); });
+      }).catch(function () {});
+    }
+    if (typeof caches !== 'undefined') {
+      caches.keys().then(function (keys) {
+        keys.forEach(function (k) {
+          if (k.indexOf('ilmaya') !== -1) caches.delete(k);
+        });
+      }).catch(function () {});
+    }
+  </script>
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated staff member profile with role and module permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "role": { "type": "string", "enum": ["Owner", "Manager", "Seller"] },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "active", "permissions", "createdAt", "updatedAt"]
+    },
+    "UserInvite": {
+      "title": "UserInvite",
+      "description": "Owner-created pre-authorization record mapping an email to a role and module permissions.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Owner", "Manager", "Seller"] },
+        "active": { "type": "boolean" },
+        "permissions": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "role", "active", "permissions", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "Publicly visible product catalog card without internal cost or PII.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 120 },
+        "sellingPrice": { "type": "number" },
+        "inStock": { "type": "boolean" },
+        "colors": { "type": "string", "maxLength": 300 },
+        "sizes": { "type": "string", "maxLength": 200 },
+        "image": { "type": "string", "maxLength": 350000 },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "sellingPrice", "inStock", "colors", "sizes", "image", "active", "createdBy", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Internal inventory product design with variants, stock, cost, and compressed images.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "code": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 120 },
+        "stock": { "type": "number" },
+        "avgCost": { "type": "number" },
+        "minStock": { "type": "number" },
+        "active": { "type": "boolean" },
+        "images": { "type": "array" },
+        "variants": { "type": "array" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "code", "category", "stock", "avgCost", "minStock", "active", "images", "variants", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor/supplier record with contact details and opening balance.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 300 },
+        "openingDue": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "address", "openingDue", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Multi-line purchase invoice with landed cost allocation.",
+      "type": "object",
+      "properties": {
+        "invoice": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "lines": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "extra": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "paid": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoice", "date", "supplierId", "supplierName", "lines", "subtotal", "extra", "discount", "total", "paid", "createdBy", "createdAt", "updatedAt"]
+    },
+    "SupplierPayment": {
+      "title": "SupplierPayment",
+      "description": "Payment made to a supplier against due balance.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "maxLength": 60 },
+        "ref": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "date", "amount", "method", "ref", "createdBy", "createdAt"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Multi-line sales invoice with discounts and COGS snapshot.",
+      "type": "object",
+      "properties": {
+        "invoice": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "customer": { "type": "string", "maxLength": 160 },
+        "variantId": { "type": "string", "maxLength": 160 },
+        "productName": { "type": "string", "maxLength": 220 },
+        "variantName": { "type": "string", "maxLength": 120 },
+        "lines": { "type": "array" },
+        "qty": { "type": "number" },
+        "price": { "type": "number" },
+        "discount": { "type": "number" },
+        "itemDiscountTotal": { "type": "number" },
+        "overallDiscount": { "type": "number" },
+        "net": { "type": "number" },
+        "cogs": { "type": "number" },
+        "unitCostSnapshot": { "type": "number" },
+        "returned": { "type": "number" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoice", "date", "customer", "variantId", "productName", "variantName", "lines", "qty", "price", "discount", "itemDiscountTotal", "overallDiscount", "net", "cogs", "unitCostSnapshot", "returned", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ReturnRecord": {
+      "title": "ReturnRecord",
+      "description": "Sales or purchase return record.",
+      "type": "object",
+      "properties": {
+        "ref": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "enum": ["sale", "purchase"] },
+        "saleId": { "type": "string", "maxLength": 128 },
+        "purchaseId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 20 },
+        "variantId": { "type": "string", "maxLength": 160 },
+        "productName": { "type": "string", "maxLength": 220 },
+        "qty": { "type": "number" },
+        "cost": { "type": "number" },
+        "amount": { "type": "number" },
+        "restock": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ref", "type", "saleId", "purchaseId", "supplierId", "date", "variantId", "productName", "qty", "cost", "amount", "restock", "reason", "createdBy", "createdAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating expense record.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "category", "amount", "note", "createdBy", "createdAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable stock movement audit entry.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["purchase", "sale", "sale-return", "purchase-return", "adjustment"] },
+        "variantId": { "type": "string", "maxLength": 160 },
+        "qty": { "type": "number" },
+        "date": { "type": "string", "maxLength": 20 },
+        "ref": { "type": "string", "maxLength": 160 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "variantId", "qty", "date", "ref", "createdBy", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Application audit trail record.",
+      "type": "object",
+      "properties": {
+        "user": { "type": "string", "maxLength": 180 },
+        "action": { "type": "string", "maxLength": 160 },
+        "ref": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user", "action", "ref", "details", "createdBy", "createdAt"]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Global business branding and currency settings.",
+      "type": "object",
+      "properties": {
+        "business": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currency": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["business", "currency", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Staff user accounts with RBAC roles and module permissions."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/UserInvite" },
+      "description": "Owner-created pre-authorization invites for emails."
+    },
+    "/catalogProducts/{productId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "Publicly readable product catalog cards without cost or PII."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Internal inventory products and variants."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Supplier records and opening balances."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Purchase invoices with landed cost details."
+    },
+    "/supplierPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SupplierPayment" },
+      "description": "Payments recorded against supplier balances."
+    },
+    "/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/Sale" },
+      "description": "Sales invoices with COGS snapshots."
+    },
+    "/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/ReturnRecord" },
+      "description": "Sales and purchase returns."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Operating expense records."
+    },
+    "/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Stock movement audit records."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Activity audit trail entries."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Business settings document."
+    }
+  }
+}

@@ -1,0 +1,576 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Helper Primitives ----------
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isBootstrapOwner() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'myahyabd20@gmail.com'
+      );
+    }
+
+    function isInitialManager() {
+      return isVerified() && (
+        request.auth.token.email.lower() == 'yhkabir420@gmail.com' ||
+        request.auth.token.email.lower() == 'jannahsayma@gmail.com'
+      );
+    }
+
+    function emailDocId(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function hasInviteForMe() {
+      return isVerified() && exists(/databases/$(database)/documents/invites/$(emailDocId(request.auth.token.email)));
+    }
+
+    function myInviteData() {
+      return get(/databases/$(database)/documents/invites/$(emailDocId(request.auth.token.email))).data;
+    }
+
+    function hasUserDoc() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return isVerified() && hasUserDoc() && myUserData().active == true;
+    }
+
+    function isOwner() {
+      return isBootstrapOwner() || (isActiveUser() && myUserData().role == 'Owner');
+    }
+
+    function hasAnyPerm(mods) {
+      return isBootstrapOwner() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
+        (
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Owner' ||
+          (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions is list &&
+            (
+              '*' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.permissions.hasAny(mods)
+            )
+          )
+        )
+      );
+    }
+
+    function hasPerm(mod) {
+      return hasAnyPerm([mod]);
+    }
+
+    function isValidRole(role) {
+      return role in ['Owner', 'Manager', 'Seller'];
+    }
+
+    function isValidPermList(perms) {
+      return perms is list &&
+        perms.size() <= 12 &&
+        perms.hasOnly([
+          '*', 'dashboard', 'products', 'purchases', 'suppliers',
+          'sales', 'returns', 'expenses', 'reports', 'users', 'settings'
+        ]);
+    }
+
+    function isStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function isNum(v, minVal, maxVal) {
+      return (v is int || v is float) && v >= minVal && v <= maxVal;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'active', 'permissions', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'active', 'permissions', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isStr(data.name, 1, 120) &&
+        isStr(data.email, 3, 180) &&
+        isValidRole(data.role) &&
+        data.active is bool &&
+        isValidPermList(data.permissions) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll(['email', 'name', 'role', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['email', 'name', 'role', 'active', 'permissions', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.email, 3, 180) &&
+        isStr(data.name, 1, 120) &&
+        isValidRole(data.role) &&
+        data.active is bool &&
+        isValidPermList(data.permissions) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogProduct(data) {
+      return data.keys().hasAll(['name', 'category', 'sellingPrice', 'inStock', 'colors', 'sizes', 'image', 'active', 'createdBy', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'category', 'sellingPrice', 'inStock', 'colors', 'sizes', 'image', 'active', 'createdBy', 'updatedAt']) &&
+        isStr(data.name, 1, 200) &&
+        isStr(data.category, 0, 120) &&
+        isNum(data.sellingPrice, 0, 100000000) &&
+        data.inStock is bool &&
+        isStr(data.colors, 0, 300) &&
+        isStr(data.sizes, 0, 200) &&
+        isStr(data.image, 0, 350000) &&
+        data.active is bool &&
+        isValidId(data.createdBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 200) &&
+        isStr(data.code, 0, 80) &&
+        isStr(data.category, 0, 120) &&
+        isNum(data.stock, 0, 10000000) &&
+        isNum(data.avgCost, 0, 100000000) &&
+        isNum(data.minStock, 0, 1000000) &&
+        data.active is bool &&
+        data.images is list && data.images.size() <= 4 &&
+        (data.images.size() == 0 || (data.images[0] is string && data.images[0].size() <= 350000)) &&
+        data.variants is list && data.variants.size() <= 50 &&
+        (data.variants.size() == 0 || data.variants[0] is map) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['name', 'phone', 'address', 'openingDue', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'address', 'openingDue', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.name, 1, 160) &&
+        isStr(data.phone, 0, 60) &&
+        isStr(data.address, 0, 300) &&
+        isNum(data.openingDue, 0, 1000000000) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll(['invoice', 'date', 'supplierId', 'supplierName', 'lines', 'subtotal', 'extra', 'discount', 'total', 'paid', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['invoice', 'date', 'supplierId', 'supplierName', 'lines', 'subtotal', 'extra', 'discount', 'total', 'paid', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.invoice, 1, 60) &&
+        isStr(data.date, 0, 20) &&
+        isStr(data.supplierId, 0, 128) &&
+        isStr(data.supplierName, 0, 160) &&
+        data.lines is list && data.lines.size() <= 100 &&
+        (data.lines.size() == 0 || data.lines[0] is map) &&
+        isNum(data.subtotal, 0, 1000000000) &&
+        isNum(data.extra, 0, 1000000000) &&
+        isNum(data.discount, 0, 1000000000) &&
+        isNum(data.total, 0, 1000000000) &&
+        isNum(data.paid, 0, 1000000000) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSupplierPayment(data) {
+      return data.keys().hasAll(['supplierId', 'date', 'amount', 'method', 'ref', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['supplierId', 'date', 'amount', 'method', 'ref', 'createdBy', 'createdAt']) &&
+        isStr(data.supplierId, 1, 128) &&
+        isStr(data.date, 0, 20) &&
+        isNum(data.amount, 0.01, 1000000000) &&
+        isStr(data.method, 0, 60) &&
+        isStr(data.ref, 0, 120) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['invoice', 'date', 'customer', 'variantId', 'productName', 'variantName', 'lines', 'qty', 'price', 'discount', 'itemDiscountTotal', 'overallDiscount', 'net', 'cogs', 'unitCostSnapshot', 'returned', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['invoice', 'date', 'customer', 'variantId', 'productName', 'variantName', 'lines', 'qty', 'price', 'discount', 'itemDiscountTotal', 'overallDiscount', 'net', 'cogs', 'unitCostSnapshot', 'returned', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.invoice, 1, 60) &&
+        isStr(data.date, 0, 20) &&
+        isStr(data.customer, 0, 160) &&
+        isStr(data.variantId, 0, 160) &&
+        isStr(data.productName, 0, 220) &&
+        isStr(data.variantName, 0, 120) &&
+        data.lines is list && data.lines.size() <= 100 &&
+        (data.lines.size() == 0 || data.lines[0] is map) &&
+        isNum(data.qty, 0, 10000000) &&
+        isNum(data.price, 0, 100000000) &&
+        isNum(data.discount, 0, 1000000000) &&
+        isNum(data.itemDiscountTotal, 0, 1000000000) &&
+        isNum(data.overallDiscount, 0, 1000000000) &&
+        isNum(data.net, 0, 1000000000) &&
+        isNum(data.cogs, 0, 1000000000) &&
+        isNum(data.unitCostSnapshot, 0, 100000000) &&
+        isNum(data.returned, 0, 10000000) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidReturn(data) {
+      return data.keys().hasAll(['ref', 'type', 'saleId', 'purchaseId', 'supplierId', 'date', 'variantId', 'productName', 'qty', 'cost', 'amount', 'restock', 'reason', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['ref', 'type', 'saleId', 'purchaseId', 'supplierId', 'date', 'variantId', 'productName', 'qty', 'cost', 'amount', 'restock', 'reason', 'createdBy', 'createdAt']) &&
+        isStr(data.ref, 1, 60) &&
+        data.type in ['sale', 'purchase'] &&
+        isStr(data.saleId, 0, 128) &&
+        isStr(data.purchaseId, 0, 128) &&
+        isStr(data.supplierId, 0, 128) &&
+        isStr(data.date, 0, 20) &&
+        isStr(data.variantId, 0, 160) &&
+        isStr(data.productName, 0, 220) &&
+        isNum(data.qty, 1, 10000000) &&
+        isNum(data.cost, 0, 1000000000) &&
+        isNum(data.amount, 0, 1000000000) &&
+        data.restock is bool &&
+        isStr(data.reason, 0, 300) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['date', 'category', 'amount', 'note', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['date', 'category', 'amount', 'note', 'createdBy', 'createdAt']) &&
+        isStr(data.date, 0, 20) &&
+        isStr(data.category, 1, 120) &&
+        isNum(data.amount, 0.01, 1000000000) &&
+        isStr(data.note, 0, 300) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidMovement(data) {
+      return data.keys().hasAll(['type', 'variantId', 'qty', 'date', 'ref', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['type', 'variantId', 'qty', 'date', 'ref', 'createdBy', 'createdAt']) &&
+        data.type in ['purchase', 'sale', 'sale-return', 'purchase-return', 'adjustment'] &&
+        isStr(data.variantId, 1, 160) &&
+        isNum(data.qty, -10000000, 10000000) &&
+        isStr(data.date, 0, 20) &&
+        isStr(data.ref, 0, 160) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['user', 'action', 'ref', 'details', 'createdBy', 'createdAt']) &&
+        data.keys().hasOnly(['user', 'action', 'ref', 'details', 'createdBy', 'createdAt']) &&
+        isStr(data.user, 1, 180) &&
+        isStr(data.action, 1, 160) &&
+        isStr(data.ref, 0, 160) &&
+        isStr(data.details, 0, 300) &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['business', 'currency', 'updatedAt']) &&
+        data.keys().hasOnly(['business', 'currency', 'updatedAt']) &&
+        isStr(data.business, 1, 120) &&
+        isStr(data.currency, 1, 10) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---------- Collection Rules ----------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (
+        isOwner() ||
+        (isVerified() && request.auth.uid == userId)
+      );
+      allow list: if isOwner();
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isBootstrapOwner() && request.auth.uid == userId && incoming().email.lower() == request.auth.token.email.lower() && incoming().role == 'Owner' && incoming().active == true && incoming().permissions.hasOnly(['*'])) ||
+          (isOwner()) ||
+          (
+            request.auth.uid == userId &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            hasInviteForMe() &&
+            incoming().role == myInviteData().role &&
+            incoming().active == myInviteData().active &&
+            incoming().permissions == myInviteData().permissions
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            !hasInviteForMe() &&
+            isInitialManager() &&
+            incoming().role == 'Manager' &&
+            incoming().active == true &&
+            incoming().permissions.hasOnly(['dashboard', 'products', 'purchases', 'suppliers', 'sales', 'returns', 'expenses', 'reports'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().email.lower() == request.auth.token.email.lower() &&
+            !hasInviteForMe() &&
+            !isInitialManager() &&
+            incoming().role == 'Seller' &&
+            incoming().active == true &&
+            incoming().permissions.hasOnly(['sales'])
+          )
+        );
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active', 'permissions', 'updatedAt'])) ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isOwner() && userId != request.auth.uid;
+    }
+
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isOwner() ||
+        (isVerified() && existing().email.lower() == request.auth.token.email.lower())
+      );
+      allow list: if isOwner() || (isVerified() && resource.data.email.lower() == request.auth.token.email.lower());
+      allow create: if isOwner() &&
+        isValidId(inviteId) &&
+        isValidInvite(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(inviteId) &&
+        isValidInvite(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'active', 'permissions', 'updatedAt']);
+      allow delete: if isValidId(inviteId) && isOwner();
+    }
+
+    match /catalogProducts/{productId} {
+      allow get: if isValidId(productId) && (existing().active == true || hasAnyPerm(['products']));
+      allow list: if resource.data.active == true || hasAnyPerm(['products']);
+      allow create: if isVerified() &&
+        isValidId(productId) &&
+        isValidCatalogProduct(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['products', 'purchases', 'sales', 'returns']);
+      allow update: if isVerified() &&
+        isValidId(productId) &&
+        isValidCatalogProduct(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'sellingPrice', 'inStock', 'colors', 'sizes', 'image', 'active', 'updatedAt']) &&
+        hasAnyPerm(['products', 'purchases', 'sales', 'returns']);
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && hasAnyPerm(['products', 'dashboard', 'purchases', 'sales', 'returns', 'reports']);
+      allow list: if hasAnyPerm(['products', 'dashboard', 'purchases', 'sales', 'returns', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['products', 'purchases']);
+      allow update: if isVerified() &&
+        isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasAnyPerm(['products', 'purchases']) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'updatedAt'])) ||
+          (hasAnyPerm(['sales', 'returns']) && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt']))
+        );
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && hasAnyPerm(['suppliers', 'purchases', 'dashboard', 'reports', 'returns']);
+      allow list: if hasAnyPerm(['suppliers', 'purchases', 'dashboard', 'reports', 'returns']);
+      allow create: if isVerified() &&
+        isValidId(supplierId) &&
+        isValidSupplier(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['suppliers', 'purchases']);
+      allow update: if isVerified() &&
+        isValidId(supplierId) &&
+        isValidSupplier(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'openingDue', 'updatedAt']) &&
+        hasAnyPerm(['suppliers', 'purchases']);
+      allow delete: if isValidId(supplierId) && isOwner();
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && hasAnyPerm(['purchases', 'suppliers', 'dashboard', 'reports', 'returns']);
+      allow list: if hasAnyPerm(['purchases', 'suppliers', 'dashboard', 'reports', 'returns']);
+      allow create: if isVerified() &&
+        isValidId(purchaseId) &&
+        isValidPurchase(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['purchases']);
+      allow update: if isVerified() &&
+        isValidId(purchaseId) &&
+        isValidPurchase(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (hasAnyPerm(['purchases']) && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'supplierId', 'supplierName', 'lines', 'subtotal', 'extra', 'discount', 'total', 'paid', 'updatedAt'])) ||
+          (hasAnyPerm(['returns']) && incoming().diff(existing()).affectedKeys().hasOnly(['lines', 'updatedAt']))
+        );
+      allow delete: if isValidId(purchaseId) && hasAnyPerm(['purchases']);
+    }
+
+    match /supplierPayments/{paymentId} {
+      allow get: if isValidId(paymentId) && hasAnyPerm(['suppliers', 'purchases', 'dashboard', 'reports']);
+      allow list: if hasAnyPerm(['suppliers', 'purchases', 'dashboard', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(paymentId) &&
+        isValidSupplierPayment(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        hasAnyPerm(['suppliers']);
+      allow update: if false;
+      allow delete: if isValidId(paymentId) && isOwner();
+    }
+
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId) && hasAnyPerm(['sales', 'dashboard', 'reports', 'returns']);
+      allow list: if hasAnyPerm(['sales', 'dashboard', 'reports', 'returns']);
+      allow create: if isVerified() &&
+        isValidId(saleId) &&
+        isValidSale(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['sales']);
+      allow update: if isVerified() &&
+        isValidId(saleId) &&
+        isValidSale(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['returns']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['returned', 'lines', 'updatedAt']);
+      allow delete: if isValidId(saleId) && hasAnyPerm(['sales']);
+    }
+
+    match /returns/{returnId} {
+      allow get: if isValidId(returnId) && hasAnyPerm(['returns', 'sales', 'suppliers', 'dashboard', 'reports']);
+      allow list: if hasAnyPerm(['returns', 'sales', 'suppliers', 'dashboard', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(returnId) &&
+        isValidReturn(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        hasAnyPerm(['returns']);
+      allow update: if false;
+      allow delete: if isValidId(returnId) && isOwner();
+    }
+
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && hasAnyPerm(['expenses', 'dashboard', 'reports']);
+      allow list: if hasAnyPerm(['expenses', 'dashboard', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(expenseId) &&
+        isValidExpense(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        hasAnyPerm(['expenses']);
+      allow update: if false;
+      allow delete: if isValidId(expenseId) && hasAnyPerm(['expenses']);
+    }
+
+    match /movements/{movementId} {
+      allow get: if isValidId(movementId) && hasAnyPerm(['products', 'purchases', 'sales', 'returns', 'reports']);
+      allow list: if hasAnyPerm(['products', 'purchases', 'sales', 'returns', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(movementId) &&
+        isValidMovement(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        hasAnyPerm(['products', 'purchases', 'sales', 'returns']);
+      allow update: if false;
+      allow delete: if isValidId(movementId) && hasAnyPerm(['purchases', 'sales']);
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && hasAnyPerm(['settings']);
+      allow list: if hasAnyPerm(['settings']);
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        isActiveUser();
+      allow update: if false;
+      allow delete: if isValidId(logId) && isOwner();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && (isActiveUser() || isOwner());
+      allow list: if hasAnyPerm(['settings']);
+      allow create: if isOwner() &&
+        isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner() &&
+        isValidId(settingId) &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['business', 'currency', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

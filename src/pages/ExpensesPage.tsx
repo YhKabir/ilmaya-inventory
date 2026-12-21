@@ -1,0 +1,108 @@
+import React, { useState } from 'react';
+import { useApp } from '../AppContext';
+import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { dateFmt, money, num, today } from '../utils';
+
+export function ExpensesPage() {
+  const { T, lang, expenses, addExpense, deleteExpense, toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(today());
+  const [category, setCategory] = useState('');
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const total = expenses.reduce((a, x) => a + num(x.amount), 0);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await addExpense({ date, category, amount: num(amount), note });
+      toast(T('খরচ সংরক্ষণ হয়েছে', 'Expense saved'));
+      setOpen(false);
+      setCategory('');
+      setAmount('');
+      setNote('');
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!window.confirm(T('এই খরচ মুছবেন?', 'Delete this expense?'))) return;
+    try {
+      await deleteExpense(id);
+      toast(T('মুছে ফেলা হয়েছে', 'Deleted'));
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
+
+  return (
+    <div>
+      <PageHead
+        title={T('পরিচালন খরচ', 'Operating expenses')}
+        sub={T('ক্রয়মূল্যের বাইরে ব্যবসা পরিচালনার খরচ', 'Business operating costs outside inventory purchases')}
+        action={
+          <button type="button" className="btn" onClick={() => setOpen(true)}>
+            + {T('নতুন খরচ', 'Add expense')}
+          </button>
+        }
+      />
+
+      <div className="stats">
+        <StatCard label={T('মোট পরিচালন খরচ', 'Total operating expenses')} value={money(total)} />
+      </div>
+
+      <DataTable
+        headers={[T('তারিখ', 'Date'), T('খাত', 'Category'), T('বিবরণ', 'Description'), T('পরিমাণ', 'Amount'), T('কাজ', 'Action')]}
+        isEmpty={expenses.length === 0}
+        emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
+      >
+        {expenses.slice().reverse().map((x) => (
+          <tr key={x.id}>
+            <td>{dateFmt(x.date, lang)}</td>
+            <td>{x.category}</td>
+            <td>{x.note || '—'}</td>
+            <td>{money(x.amount)}</td>
+            <td>
+              <button type="button" className="icon-btn" onClick={() => void handleDelete(x.id)}>×</button>
+            </td>
+          </tr>
+        ))}
+      </DataTable>
+
+      {open ? (
+        <Modal title={T('নতুন খরচ যোগ', 'Add expense')} onClose={() => setOpen(false)} maxWidth={500}>
+          <form onSubmit={submit}>
+            <div className="form-grid">
+              <div className="field-wrap">
+                <label>{T('তারিখ', 'Date')} *</label>
+                <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              </div>
+              <div className="field-wrap">
+                <label>{T('খরচের খাত', 'Category')} *</label>
+                <input className="field" value={category} onChange={(e) => setCategory(e.target.value)} required />
+              </div>
+              <div className="field-wrap">
+                <label>{T('পরিমাণ', 'Amount')} *</label>
+                <input className="field" type="number" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+              </div>
+              <div className="field-wrap full">
+                <label>{T('বিবরণ', 'Description')}</label>
+                <textarea className="field" rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button type="button" className="btn secondary" onClick={() => setOpen(false)}>{T('বাতিল', 'Cancel')}</button>
+              <button type="submit" className="btn" disabled={saving}>{T('সংরক্ষণ করুন', 'Save')}</button>
+            </div>
+          </form>
+        </Modal>
+      ) : null}
+    </div>
+  );
+}
