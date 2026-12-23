@@ -269,7 +269,14 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
   const cogs =
     sales.reduce((a, x) => a + num(x.cogs), 0) -
     returns.filter((x) => x.type === 'sale' && x.restock).reduce((a, x) => a + num(x.cost), 0);
-  const units = sales.reduce((a, x) => a + num(x.qty), 0);
+  const units = Math.max(
+    0,
+    sales.reduce((a, x) => a + num(x.qty), 0) -
+      returns.filter((x) => x.type === 'sale').reduce((a, x) => a + num(x.qty), 0)
+  );
+  const avgSalePrice = units > 0 ? netSales / units : 0;
+  const avgCostPrice = units > 0 ? cogs / units : 0;
+  const avgProfitPrice = units > 0 ? (netSales - cogs) / units : 0;
 
   const handleDelete = async (s: Sale) => {
     if (!window.confirm(T(`বিক্রয় ইনভয়েস ${s.invoice} ডিলিট করবেন?`, `Delete sale invoice ${s.invoice}?`))) return;
@@ -299,6 +306,26 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
         <StatCard label={T('বিক্রিত ইউনিট', 'Units sold')} value={units} />
         <StatCard label="COGS" value={money(cogs)} />
         <StatCard label={T('গ্রস লাভ', 'Gross profit')} value={money(netSales - cogs)} />
+      </div>
+
+      <div className="panel" style={{ padding: '14px 16px' }}>
+        <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>
+          {T('প্রতি পিস গড় হিসাব (বিক্রিত পণ্য)', 'Average per piece (sold items)')}
+        </h3>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/15 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('গড় বিক্রয়মূল্য', 'Avg sale price')}</div>
+            <div className="mt-0.5 text-[15px] font-bold text-[#650b2c]">{money(avgSalePrice)}</div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('গড় ক্রয়মূল্য', 'Avg cost')}</div>
+            <div className="mt-0.5 text-[15px] font-bold text-[#3a071b]">{money(avgCostPrice)}</div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#d8b66a]/60 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('গড় লাভ', 'Avg profit')}</div>
+            <div className="mt-0.5 text-[15px] font-bold text-[#2e7d32]">{money(avgProfitPrice)}</div>
+          </div>
+        </div>
       </div>
 
       <DataTable
