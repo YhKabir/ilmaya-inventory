@@ -4,8 +4,9 @@ import { DataTable, PageHead, StatCard } from '../components/ui';
 import { calcSupplierDue, exportCSV, money, num, productAvgCost, productStock } from '../utils';
 
 export function ReportsPage() {
-  const { T, products, suppliers, purchases, supplierPayments, sales, returns, expenses } = useApp();
+  const { T, products, suppliers, purchases, supplierPayments, sales, returns, expenses, customerDues, settings } = useApp();
 
+  const totalPurchases = purchases.reduce((a, x) => a + num(x.total), 0);
   const netSales =
     sales.reduce((a, x) => a + num(x.net), 0) -
     returns.filter((x) => x.type === 'sale').reduce((a, x) => a + num(x.amount), 0);
@@ -15,6 +16,19 @@ export function ReportsPage() {
   const gross = netSales - cogs;
   const totalExp = expenses.reduce((a, x) => a + num(x.amount), 0);
   const netProfit = gross - totalExp;
+  const totalSupplierDue = suppliers.reduce(
+    (a, s) => a + calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns),
+    0
+  );
+  const totalCustomerDue = customerDues.reduce(
+    (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
+    0
+  );
+  const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
+  const initialCapital =
+    num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
+  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExp;
+  const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
 
   const stockRows: Array<{ name: string; variant: string; stock: number; avg: number; value: number }> = [];
   products.forEach((p) => {
@@ -57,6 +71,21 @@ export function ReportsPage() {
       ]),
     ]);
 
+  const handleExportDues = () =>
+    exportCSV('ilmaya-customer-dues.csv', [
+      ['Customer', 'Phone', 'Date', 'Total', 'Paid', 'Remaining', 'Status', 'Note'],
+      ...customerDues.map((d) => [
+        d.customer,
+        d.phone,
+        d.date,
+        d.totalAmount,
+        d.paidAmount,
+        Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
+        d.status,
+        d.note,
+      ]),
+    ]);
+
   return (
     <div>
       <PageHead
@@ -73,12 +102,19 @@ export function ReportsPage() {
 
       <div className="grid-2">
         <div className="panel">
-          <h3>{T('লাভ-ক্ষতির হিসাব', 'Profit & loss')}</h3>
+          <h3>{T('লাভ-ক্ষতি ও ব্যালেন্স হিসাব', 'Profit, loss & balance')}</h3>
           <div className="summary-row"><span>{T('নেট বিক্রয়', 'Net sales')}</span><b>{money(netSales)}</b></div>
           <div className="summary-row"><span>{T('বিক্রিত পণ্যের খরচ (COGS)', 'Cost of goods sold')}</span><b>{money(cogs)}</b></div>
           <div className="summary-row"><span>{T('গ্রস লাভ', 'Gross profit')}</span><b>{money(gross)}</b></div>
           <div className="summary-row"><span>{T('পরিচালন খরচ', 'Operating expenses')}</span><b>{money(totalExp)}</b></div>
           <div className="summary-row"><b>{T('নেট লাভ', 'Net profit')}</b><b>{money(netProfit)}</b></div>
+          <hr style={{ border: 0, borderTop: '1px solid rgba(101,11,44,.12)', margin: '10px 0' }} />
+          <div className="summary-row"><span>{T('শুরুর পুঁজি', 'Opening capital')}</span><b>{money(initialCapital)}</b></div>
+          <div className="summary-row"><span>{T('হাতে ক্যাশ', 'Cash in hand')}</span><b>{money(cashInHand)}</b></div>
+          <div className="summary-row"><span>{T('কাস্টমার বাকি', 'Customer due')}</span><b>{money(totalCustomerDue)}</b></div>
+          <div className="summary-row"><span>{T('স্টকের ক্রয়মূল্য', 'Stock value')}</span><b>{money(totalStockVal)}</b></div>
+          <div className="summary-row"><span>{T('সাপ্লায়ার বকেয়া', 'Supplier due')}</span><b>{money(totalSupplierDue)}</b></div>
+          <div className="summary-row"><b>{T('মোট বর্তমান সম্পদ', 'Total current assets')}</b><b>{money(totalAssets)}</b></div>
         </div>
 
         <div className="panel">
@@ -87,6 +123,7 @@ export function ReportsPage() {
             <button type="button" className="btn" onClick={handleExportSales}>{T('বিক্রয় CSV', 'Sales CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportStock}>{T('স্টক CSV', 'Stock CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportSuppliers}>{T('সাপ্লায়ার CSV', 'Supplier CSV')}</button>
+            <button type="button" className="btn secondary" onClick={handleExportDues}>{T('বাকি কাস্টমার CSV', 'Customer Dues CSV')}</button>
           </div>
         </div>
       </div>

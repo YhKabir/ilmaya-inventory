@@ -214,13 +214,32 @@
       },
       "required": ["user", "action", "ref", "details", "createdBy", "createdAt"]
     },
+    "CustomerDue": {
+      "title": "CustomerDue",
+      "description": "Customer receivable / due account tracking amount owed and payments collected.",
+      "type": "object",
+      "properties": {
+        "customer": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["due", "settled"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customer", "phone", "date", "totalAmount", "paidAmount", "note", "status", "createdBy", "createdAt", "updatedAt"]
+    },
     "BusinessSettings": {
       "title": "BusinessSettings",
-      "description": "Global business branding and currency settings.",
+      "description": "Global business branding, currency, and opening capital settings.",
       "type": "object",
       "properties": {
         "business": { "type": "string", "minLength": 1, "maxLength": 120 },
         "currency": { "type": "string", "minLength": 1, "maxLength": 10 },
+        "initialCapital": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["business", "currency", "updatedAt"]
@@ -274,6 +293,10 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Activity audit trail entries."
+    },
+    "/customerDues/{dueId}": {
+      "schema": { "$ref": "#/entities/CustomerDue" },
+      "description": "Customer receivable / due accounts and payment collections."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/BusinessSettings" },

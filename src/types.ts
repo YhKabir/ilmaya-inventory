@@ -240,7 +240,20 @@ export interface AuditLog {
   createdAt?: unknown;
 }
 
+export interface CustomerDue {
+  id: string;
+  customer: string;
+  phone: string;
+  date: string;
+  totalAmount: number;
+  paidAmount: number;
+  note: string;
+  status: 'due' | 'settled';
+  createdBy?: string;
+}
+
 export interface BusinessSettings {
   business: string;
   currency: string;
+  initialCapital?: number;
 }

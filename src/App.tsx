@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Settings,
   Menu,
+  Wallet,
 } from 'lucide-react';
 import { AppProvider, useApp } from './AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -24,9 +25,12 @@ import { ExpensesPage } from './pages/ExpensesPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { CustomerDuesPage } from './pages/CustomerDuesPage';
 import { PublicCatalogPage } from './pages/PublicCatalogPage';
 import { ALL_MODULES, MODULE_LABELS, NAV_LABELS, type ModuleKey } from './types';
 import { dateFmt, today } from './utils';
+
+type NavPage = ModuleKey | 'dues';
 
 const NAV_ICONS: Record<ModuleKey, React.ReactNode> = {
   dashboard: <LayoutGrid size={17} />,
@@ -55,21 +59,34 @@ function Shell() {
     toast,
   } = useApp();
 
-  const [page, setPage] = useState<ModuleKey>('dashboard');
+  const [page, setPage] = useState<NavPage>('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [quickPurchase, setQuickPurchase] = useState(false);
   const [quickSale, setQuickSale] = useState(false);
   const [returnSaleId, setReturnSaleId] = useState('');
 
   const isStaff = Boolean(firebaseUser && allowedModules.length > 0);
+  const canDues = hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
 
   useEffect(() => {
-    if (isStaff && !allowedModules.includes(page)) {
+    if (isStaff && page !== 'dues' && !allowedModules.includes(page)) {
       setPage(allowedModules[0]);
     }
-  }, [isStaff, allowedModules, page]);
+    if (isStaff && page === 'dues' && !canDues) {
+      setPage(allowedModules[0]);
+    }
+  }, [isStaff, allowedModules, page, canDues]);
 
-  const go = (next: ModuleKey) => {
+  const go = (next: NavPage) => {
+    if (next === 'dues') {
+      if (!canDues) {
+        toast(T('এই মডিউলের পারমিশন আপনার নেই', 'You do not have permission for this module'));
+        return;
+      }
+      setPage('dues');
+      setSidebarOpen(false);
+      return;
+    }
     if (!hasPerm(next)) {
       toast(T('এই মডিউলের পারমিশন আপনার নেই', 'You do not have permission for this module'));
       return;
@@ -90,7 +107,9 @@ function Shell() {
   }
 
   const pageTitle = isStaff
-    ? MODULE_LABELS[page][lang === 'bn' ? 0 : 1]
+    ? page === 'dues'
+      ? T('বাকি কাস্টমার ও ক্যাশ', 'Customer Dues & Cash')
+      : MODULE_LABELS[page][lang === 'bn' ? 0 : 1]
     : T('পণ্য ক্যাটালগ', 'Product Catalogue');
 
   const renderPage = () => {
@@ -103,6 +122,8 @@ function Shell() {
             onOpenSale={() => setQuickSale(true)}
           />
         );
+      case 'dues':
+        return <CustomerDuesPage />;
       case 'products':
         return <ProductsPage onOpenSale={() => setQuickSale(true)} />;
       case 'purchases':
@@ -150,16 +171,37 @@ function Shell() {
             </div>
             <nav>
               {ALL_MODULES.filter((k) => hasPerm(k)).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`nav ${page === k ? 'active' : ''}`}
-                  onClick={() => go(k)}
-                >
-                  <i>{NAV_ICONS[k]}</i>
-                  <span>{NAV_LABELS[k][lang === 'bn' ? 0 : 1]}</span>
-                </button>
+                <React.Fragment key={k}>
+                  <button
+                    type="button"
+                    className={`nav ${page === k ? 'active' : ''}`}
+                    onClick={() => go(k)}
+                  >
+                    <i>{NAV_ICONS[k]}</i>
+                    <span>{NAV_LABELS[k][lang === 'bn' ? 0 : 1]}</span>
+                  </button>
+                  {k === 'sales' && canDues ? (
+                    <button
+                      type="button"
+                      className={`nav ${page === 'dues' ? 'active' : ''}`}
+                      onClick={() => go('dues')}
+                    >
+                      <i><Wallet size={17} /></i>
+                      <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
+                    </button>
+                  ) : null}
+                </React.Fragment>
               ))}
+              {!hasPerm('sales') && canDues ? (
+                <button
+                  type="button"
+                  className={`nav ${page === 'dues' ? 'active' : ''}`}
+                  onClick={() => go('dues')}
+                >
+                  <i><Wallet size={17} /></i>
+                  <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
+                </button>
+              ) : null}
             </nav>
           </aside>
         </>

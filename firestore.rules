@@ -298,11 +298,28 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidCustomerDue(data) {
+      return data.keys().hasAll(['customer', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['customer', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isStr(data.customer, 1, 160) &&
+        isStr(data.phone, 0, 60) &&
+        isStr(data.date, 0, 20) &&
+        isNum(data.totalAmount, 0, 1000000000) &&
+        isNum(data.paidAmount, 0, 1000000000) &&
+        data.paidAmount <= data.totalAmount &&
+        isStr(data.note, 0, 300) &&
+        data.status in ['due', 'settled'] &&
+        isValidId(data.createdBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidSettings(data) {
       return data.keys().hasAll(['business', 'currency', 'updatedAt']) &&
-        data.keys().hasOnly(['business', 'currency', 'updatedAt']) &&
+        data.keys().hasOnly(['business', 'currency', 'initialCapital', 'updatedAt']) &&
         isStr(data.business, 1, 120) &&
         isStr(data.currency, 1, 10) &&
+        (!('initialCapital' in data) || isNum(data.initialCapital, 0, 1000000000)) &&
         data.updatedAt is timestamp;
     }
 
@@ -558,6 +575,27 @@ service cloud.firestore {
       allow delete: if isValidId(logId) && isOwner();
     }
 
+    match /customerDues/{dueId} {
+      allow get: if isValidId(dueId) && hasAnyPerm(['sales', 'dashboard', 'reports']);
+      allow list: if hasAnyPerm(['sales', 'dashboard', 'reports']);
+      allow create: if isVerified() &&
+        isValidId(dueId) &&
+        isValidCustomerDue(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        hasAnyPerm(['sales']);
+      allow update: if isVerified() &&
+        isValidId(dueId) &&
+        isValidCustomerDue(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['customer', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'updatedAt']) &&
+        hasAnyPerm(['sales']);
+      allow delete: if isValidId(dueId) && isOwner();
+    }
+
     match /settings/{settingId} {
       allow get: if isValidId(settingId) && (isActiveUser() || isOwner());
       allow list: if hasAnyPerm(['settings']);
@@ -569,7 +607,7 @@ service cloud.firestore {
         isValidId(settingId) &&
         isValidSettings(incoming()) &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['business', 'currency', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['business', 'currency', 'initialCapital', 'updatedAt']);
       allow delete: if false;
     }
   }

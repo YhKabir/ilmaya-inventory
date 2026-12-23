@@ -31,6 +31,7 @@ import {
   type AuditLog,
   type BusinessSettings,
   type CatalogProduct,
+  type CustomerDue,
   type Expense,
   type Lang,
   type ModuleKey,
@@ -77,6 +78,7 @@ interface AppContextValue {
   returns: ReturnRecord[];
   expenses: Expense[];
   movements: StockMovement[];
+  customerDues: CustomerDue[];
   auditLogs: AuditLog[];
   usersList: UserProfile[];
   settings: BusinessSettings;
@@ -160,6 +162,19 @@ interface AppContextValue {
     permissions: string[];
   }) => Promise<void>;
   deleteUserAccess: (u: UserProfile) => Promise<void>;
+  saveCustomerDue: (input: {
+    id?: string;
+    customer: string;
+    phone: string;
+    date: string;
+    totalAmount: number;
+    paidAmount: number;
+    note: string;
+  }) => Promise<void>;
+  collectCustomerDue: (due: CustomerDue, amount: number) => Promise<void>;
+  deleteCustomerDue: (id: string) => Promise<void>;
+  saveInitialCapital: (amount: number) => Promise<void>;
+  importJuneSummary: () => Promise<{ capitalSaved: boolean }>;
   restoreBackup: (json: Record<string, unknown>) => Promise<void>;
   resetAllData: () => Promise<void>;
   exportSnapshot: () => Record<string, unknown>;
@@ -220,12 +235,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [returns, setReturns] = useState<ReturnRecord[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [customerDues, setCustomerDues] = useState<CustomerDue[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rawUsers, setRawUsers] = useState<UserProfile[]>([]);
   const [rawInvites, setRawInvites] = useState<UserProfile[]>([]);
   const [settings, setSettings] = useState<BusinessSettings>({
     business: 'ILMAYA — FASHION',
     currency: 'BDT',
+    initialCapital: 0,
   });
 
   const T = useCallback((bn: string, en: string) => (lang === 'bn' ? bn : en), [lang]);
@@ -572,6 +589,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const canReturns = hasPerm('returns') || hasPerm('sales') || hasPerm('suppliers') || hasPerm('dashboard') || hasPerm('reports');
   const canExpenses = hasPerm('expenses') || hasPerm('dashboard') || hasPerm('reports');
   const canMovements = hasPerm('products') || hasPerm('purchases') || hasPerm('sales') || hasPerm('returns') || hasPerm('reports');
+  const canCustomerDues = hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
   const canAudit = isOwner || hasPerm('settings');
 
   // Operational collection listeners
@@ -846,6 +864,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [authReady, firebaseUser, canAudit]);
 
   useEffect(() => {
+    if (!authReady || !firebaseUser || !canCustomerDues) {
+      setCustomerDues([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, 'customerDues'), limit(300)),
+      (snap) => {
+        setCustomerDues(
+          snap.docs
+            .map((d) => {
+              const x = d.data();
+              return {
+                id: d.id,
+                customer: String(x.customer || ''),
+                phone: String(x.phone || ''),
+                date: String(x.date || ''),
+                totalAmount: num(x.totalAmount),
+                paidAmount: num(x.paidAmount),
+                note: String(x.note || ''),
+                status: x.status === 'settled' ? ('settled' as const) : ('due' as const),
+                createdBy: String(x.createdBy || ''),
+              };
+            })
+            .sort((a, b) => {
+              const aDue = a.totalAmount - a.paidAmount;
+              const bDue = b.totalAmount - b.paidAmount;
+              if ((aDue > 0) !== (bDue > 0)) return aDue > 0 ? -1 : 1;
+              return bDue - aDue;
+            })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'customerDues')
+    );
+  }, [authReady, firebaseUser, canCustomerDues]);
+
+  useEffect(() => {
     if (!authReady || !firebaseUser || allowedModules.length === 0) return;
     getDoc(doc(db, 'settings', 'main'))
       .then((snap) => {
@@ -854,6 +908,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setSettings({
             business: String(d.business || 'ILMAYA — FASHION'),
             currency: String(d.currency || 'BDT'),
+            initialCapital: num(d.initialCapital),
           });
         }
       })
@@ -889,7 +944,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await signInWithPopup(auth, googleProvider);
       toast(T('লগিন সফল হয়েছে!', 'Signed in successfully!'));
     } catch (err) {
-      toast((err as Error)?.message || T('লগিন ব্যর্থ হয়েছে', 'Sign in failed'));
+      const code = (err as { code?: string })?.code;
+      if (code === 'auth/unauthorized-domain') {
+        const host = window.location.hostname;
+        toast(
+          T(
+            `ডোমেইনটি (${host}) Firebase Authorized Domains-এ যোগ করুন।`,
+            `Add ${host} to Firebase Authentication → Authorized domains.`
+          )
+        );
+      } else {
+        toast((err as Error)?.message || T('লগিন ব্যর্থ হয়েছে', 'Sign in failed'));
+      }
     }
   }, [toast, T]);
 
@@ -1872,6 +1938,384 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const saveCustomerDue: AppContextValue['saveCustomerDue'] = async (input) => {
+    const uid = requireUid();
+    const customer = input.customer.trim();
+    if (!customer) throw new Error(T('কাস্টমারের নাম দিন', 'Customer name is required'));
+    const totalAmount = num(input.totalAmount);
+    const paidAmount = Math.min(totalAmount, num(input.paidAmount));
+    const status: 'due' | 'settled' = paidAmount >= totalAmount ? 'settled' : 'due';
+    const id = input.id || makeId('due');
+    try {
+      if (input.id) {
+        await updateDoc(doc(db, 'customerDues', id), {
+          customer: customer.slice(0, 160),
+          phone: input.phone.trim().slice(0, 60),
+          date: (input.date || today()).slice(0, 20),
+          totalAmount,
+          paidAmount,
+          note: input.note.trim().slice(0, 300),
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'customerDues', id), {
+          customer: customer.slice(0, 160),
+          phone: input.phone.trim().slice(0, 60),
+          date: (input.date || today()).slice(0, 20),
+          totalAmount,
+          paidAmount,
+          note: input.note.trim().slice(0, 300),
+          status,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await logAudit(input.id ? 'Update customer due' : 'Add customer due', customer, `৳${totalAmount - paidAmount} due`);
+    } catch (err) {
+      handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, `customerDues/${id}`);
+    }
+  };
+
+  const collectCustomerDue: AppContextValue['collectCustomerDue'] = async (due, amount) => {
+    requireUid();
+    const pay = num(amount);
+    const remaining = Math.max(0, num(due.totalAmount) - num(due.paidAmount));
+    if (pay <= 0) throw new Error(T('সঠিক পরিমাণ লিখুন', 'Enter a valid amount'));
+    if (pay > remaining + 0.01) {
+      throw new Error(T('বাকির চেয়ে বেশি টাকা নেওয়া যাবে না', 'Payment cannot exceed remaining due'));
+    }
+    const nextPaid = Math.min(num(due.totalAmount), Number((num(due.paidAmount) + pay).toFixed(2)));
+    const status: 'due' | 'settled' = nextPaid >= num(due.totalAmount) ? 'settled' : 'due';
+    try {
+      await updateDoc(doc(db, 'customerDues', due.id), {
+        paidAmount: nextPaid,
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      await logAudit('Collect customer due', due.customer, `Collected ৳${pay}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `customerDues/${due.id}`);
+    }
+  };
+
+  const deleteCustomerDue: AppContextValue['deleteCustomerDue'] = async (id) => {
+    if (!isOwner) throw new Error(T('শুধু Owner ডিলিট করতে পারবেন', 'Only Owner can delete due records'));
+    try {
+      await deleteDoc(doc(db, 'customerDues', id));
+      await logAudit('Delete customer due', id);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `customerDues/${id}`);
+    }
+  };
+
+  const saveInitialCapital: AppContextValue['saveInitialCapital'] = async (amount) => {
+    if (!isOwner) throw new Error(T('শুধু Owner শুরুর পুঁজি পরিবর্তন করতে পারবেন', 'Only Owner can update opening capital'));
+    const nextCap = num(amount);
+    try {
+      await setDoc(
+        doc(db, 'settings', 'main'),
+        {
+          business: settings.business || 'ILMAYA — FASHION',
+          currency: settings.currency || 'BDT',
+          initialCapital: nextCap,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      setSettings((prev) => ({ ...prev, initialCapital: nextCap }));
+      await logAudit('Update opening capital', `৳${nextCap}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'settings/main');
+    }
+  };
+
+  // Idempotent import of the verified June–December business summary
+  const importJuneSummary: AppContextValue['importJuneSummary'] = async () => {
+    const uid = requireUid();
+    const existingCheck = await getDoc(doc(db, 'suppliers', 'sup_shafiq_cloth'));
+    if (existingCheck.exists()) {
+      throw new Error(T('জুন মাসের হিসাব ইতিমধ্যেই যোগ করা আছে।', 'June summary has already been imported.'));
+    }
+    const batch = writeBatch(db);
+
+    const supDefs = [
+      { id: 'sup_shafiq_cloth', name: 'শফিক ক্লথ', phone: '', address: '', openingDue: 0 },
+      { id: 'sup_top_collection', name: 'টপ কালেকশন', phone: '', address: '', openingDue: 0 },
+      { id: 'sup_jannat_fashion', name: 'জান্নাত পেশন', phone: '', address: '', openingDue: 0 },
+    ];
+    for (const s of supDefs) {
+      batch.set(doc(db, 'suppliers', s.id), {
+        name: s.name,
+        phone: s.phone,
+        address: s.address,
+        openingDue: s.openingDue,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const prodDefs = [
+      {
+        id: 'prd_jun_shafiq_1',
+        name: 'শফিক ক্লথ (চালান ১)',
+        code: 'JUN-01',
+        category: 'June Summary',
+        stock: 0,
+        avgCost: 509.38,
+        minStock: 0,
+        active: false,
+        totalBuy: 8150,
+        buyQty: 16,
+        soldQty: 16,
+        saleNet: 10710,
+        cogs: 8150,
+        supplierId: 'sup_shafiq_cloth',
+        supplierName: 'শফিক ক্লথ',
+        purId: 'pur_jun_01',
+        invoice: 'PUR-JUN-01',
+        saleId: 'sal_jun_01',
+        saleInvoice: 'SAL-JUN-01',
+        date: '2026-06-01',
+      },
+      {
+        id: 'prd_jun_shafiq_2',
+        name: 'শফিক ক্লথ (চালান ২)',
+        code: 'JUN-02',
+        category: 'June Summary',
+        stock: 1,
+        avgCost: 515,
+        minStock: 1,
+        active: true,
+        totalBuy: 5150,
+        buyQty: 10,
+        soldQty: 9,
+        saleNet: 6091,
+        cogs: 4635,
+        supplierId: 'sup_shafiq_cloth',
+        supplierName: 'শফিক ক্লথ',
+        purId: 'pur_jun_02',
+        invoice: 'PUR-JUN-02',
+        saleId: 'sal_jun_02',
+        saleInvoice: 'SAL-JUN-02',
+        date: '2026-06-15',
+      },
+      {
+        id: 'prd_jun_top_3',
+        name: 'টপ কালেকশন (চালান ৩)',
+        code: 'JUN-03',
+        category: 'June Summary',
+        stock: 0,
+        avgCost: 450,
+        minStock: 0,
+        active: false,
+        totalBuy: 2700,
+        buyQty: 6,
+        soldQty: 6,
+        saleNet: 3549,
+        cogs: 2700,
+        supplierId: 'sup_top_collection',
+        supplierName: 'টপ কালেকশন',
+        purId: 'pur_jun_03',
+        invoice: 'PUR-JUN-03',
+        saleId: 'sal_jun_03',
+        saleInvoice: 'SAL-JUN-03',
+        date: '2026-07-01',
+      },
+      {
+        id: 'prd_jun_jannat_4',
+        name: 'জান্নাত পেশন (চালান ৪)',
+        code: 'JUN-04',
+        category: 'June Summary',
+        stock: 4,
+        avgCost: Number((5650 / 12).toFixed(4)),
+        minStock: 1,
+        active: true,
+        totalBuy: 5650,
+        buyQty: 12,
+        soldQty: 8,
+        saleNet: 4950,
+        cogs: Number(((8 * 5650) / 12).toFixed(2)),
+        supplierId: 'sup_jannat_fashion',
+        supplierName: 'জান্নাত পেশন',
+        purId: 'pur_jun_04',
+        invoice: 'PUR-JUN-04',
+        saleId: 'sal_jun_04',
+        saleInvoice: 'SAL-JUN-04',
+        date: '2026-07-15',
+      },
+    ];
+
+    for (const p of prodDefs) {
+      batch.set(doc(db, 'products', p.id), {
+        name: p.name,
+        code: p.code,
+        category: p.category,
+        stock: p.stock,
+        avgCost: p.avgCost,
+        minStock: p.minStock,
+        active: p.active,
+        images: [],
+        variants: [],
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(
+        doc(db, 'catalogProducts', p.id),
+        buildCatalogPayload({
+          name: p.name,
+          category: p.category,
+          stock: p.stock,
+          avgCost: p.avgCost,
+          active: p.active,
+          images: [],
+          variants: [],
+          createdBy: uid,
+        })
+      );
+      batch.set(doc(db, 'purchases', p.purId), {
+        invoice: p.invoice,
+        date: p.date,
+        supplierId: p.supplierId,
+        supplierName: p.supplierName,
+        lines: [
+          {
+            variantId: `prod:${p.id}`,
+            productName: p.name,
+            variantName: 'লট সামারি',
+            qty: p.buyQty,
+            unitCost: p.avgCost,
+            landed: p.totalBuy,
+            unitLanded: p.avgCost,
+            returned: 0,
+          },
+        ],
+        subtotal: p.totalBuy,
+        extra: 0,
+        discount: 0,
+        total: p.totalBuy,
+        paid: p.totalBuy,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const avgSalePrice = Number((p.saleNet / p.soldQty).toFixed(2));
+      const unitCost = Number((p.cogs / p.soldQty).toFixed(2));
+      batch.set(doc(db, 'sales', p.saleId), {
+        invoice: p.saleInvoice,
+        date: p.date,
+        customer: 'সামারি বিক্রি (জুন–ডিসেম্বর)',
+        variantId: `prod:${p.id}`,
+        productName: p.name,
+        variantName: 'লট সামারি',
+        lines: [
+          {
+            variantId: `prod:${p.id}`,
+            productName: p.name,
+            variantName: 'লট সামারি',
+            category: p.category,
+            qty: p.soldQty,
+            price: avgSalePrice,
+            discount: 0,
+            unitCostSnapshot: unitCost,
+            returned: 0,
+          },
+        ],
+        qty: p.soldQty,
+        price: avgSalePrice,
+        discount: 0,
+        itemDiscountTotal: 0,
+        overallDiscount: 0,
+        net: p.saleNet,
+        cogs: p.cogs,
+        unitCostSnapshot: unitCost,
+        returned: 0,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'movements', `mov_pur_${p.purId}`), {
+        type: 'purchase',
+        variantId: `prod:${p.id}`,
+        qty: p.buyQty,
+        date: p.date,
+        ref: p.invoice,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'movements', `mov_sal_${p.saleId}`), {
+        type: 'sale',
+        variantId: `prod:${p.id}`,
+        qty: -p.soldQty,
+        date: p.date,
+        ref: p.saleInvoice,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    const dueDefs: Array<{
+      id: string;
+      customer: string;
+      totalAmount: number;
+      paidAmount: number;
+      note: string;
+      status: 'due' | 'settled';
+    }> = [
+      { id: 'due_kabir', customer: 'কবির', totalAmount: 1800, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
+      { id: 'due_amma', customer: 'আম্মা', totalAmount: 6000, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
+      { id: 'due_shashuri', customer: 'শাশুড়ী (ঝিগলি)', totalAmount: 1200, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
+      { id: 'due_munna', customer: 'মুন্না', totalAmount: 1900, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
+      { id: 'due_ilmaya_settled', customer: 'ইলমায়া (পরিশোধিত)', totalAmount: 1500, paidAmount: 1500, note: 'টাকা পরিশোধ, বাকি ০', status: 'settled' },
+    ];
+    for (const d of dueDefs) {
+      batch.set(doc(db, 'customerDues', d.id), {
+        customer: d.customer,
+        phone: '',
+        date: '2026-06-01',
+        totalAmount: d.totalAmount,
+        paidAmount: d.paidAmount,
+        note: d.note,
+        status: d.status,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'june_summary_import');
+    }
+
+    let capitalSaved = false;
+    if (isOwner) {
+      try {
+        await setDoc(
+          doc(db, 'settings', 'main'),
+          {
+            business: settings.business || 'ILMAYA — FASHION',
+            currency: settings.currency || 'BDT',
+            initialCapital: 8150,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        setSettings((prev) => ({ ...prev, initialCapital: 8150 }));
+        capitalSaved = true;
+      } catch {
+        // non-blocking
+      }
+    }
+
+    await logAudit('Import June summary', '৳8,150 capital', '4 lots, 3 suppliers, ৳10,900 dues');
+    return { capitalSaved };
+  };
+
   const exportSnapshot = useCallback(
     () => ({
       products,
@@ -1882,9 +2326,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       returns,
       expenses,
       movements,
+      customerDues,
       settings,
     }),
-    [products, suppliers, purchases, supplierPayments, sales, returns, expenses, movements, settings]
+    [products, suppliers, purchases, supplierPayments, sales, returns, expenses, movements, customerDues, settings]
   );
 
   const restoreBackup: AppContextValue['restoreBackup'] = async (data) => {
@@ -1897,6 +2342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const sls = Array.isArray(data.sales) ? (data.sales as Sale[]) : [];
     const rets = Array.isArray(data.returns) ? (data.returns as ReturnRecord[]) : [];
     const exps = Array.isArray(data.expenses) ? (data.expenses as Expense[]) : [];
+    const dues = Array.isArray(data.customerDues) ? (data.customerDues as CustomerDue[]) : [];
 
     const batch = writeBatch(db);
     prods.slice(0, 100).forEach((p) => {
@@ -2020,13 +2466,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: serverTimestamp(),
       });
     });
+    dues.slice(0, 100).forEach((d) => {
+      const totalAmt = num(d.totalAmount);
+      const paidAmt = Math.min(totalAmt, num(d.paidAmount));
+      batch.set(doc(db, 'customerDues', d.id || makeId('due')), {
+        customer: String(d.customer || 'Customer').slice(0, 160),
+        phone: String(d.phone || '').slice(0, 60),
+        date: String(d.date || today()).slice(0, 20),
+        totalAmount: totalAmt,
+        paidAmount: paidAmt,
+        note: String(d.note || '').slice(0, 300),
+        status: paidAmt >= totalAmt ? 'settled' : 'due',
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
     await batch.commit();
     await logAudit('Restore backup', `${prods.length} products`);
   };
 
   const resetAllData: AppContextValue['resetAllData'] = async () => {
     if (!isOwner) throw new Error(T('শুধু Owner ডেটা রিসেট করতে পারবেন', 'Only Owner can reset data'));
-    const cols = ['products', 'catalogProducts', 'suppliers', 'purchases', 'supplierPayments', 'sales', 'returns', 'expenses', 'movements'];
+    const cols = ['products', 'catalogProducts', 'suppliers', 'purchases', 'supplierPayments', 'sales', 'returns', 'expenses', 'movements', 'customerDues'];
     const batch = writeBatch(db);
     for (const c of cols) {
       const snap = await getDocs(query(collection(db, c), limit(300)));
@@ -2060,6 +2522,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         returns,
         expenses,
         movements,
+        customerDues,
         auditLogs,
         usersList,
         settings,
@@ -2078,6 +2541,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteExpense,
         saveUserAccess,
         deleteUserAccess,
+        saveCustomerDue,
+        collectCustomerDue,
+        deleteCustomerDue,
+        saveInitialCapital,
+        importJuneSummary,
         restoreBackup,
         resetAllData,
         exportSnapshot,

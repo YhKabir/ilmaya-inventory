@@ -9,11 +9,29 @@ export function DashboardPage({
   onOpenPurchase,
   onOpenSale,
 }: {
-  onGo: (page: ModuleKey) => void;
+  onGo: (page: ModuleKey | 'dues') => void;
   onOpenPurchase: () => void;
   onOpenSale: () => void;
 }) {
-  const { T, lang, products, suppliers, purchases, supplierPayments, sales, returns, expenses, firebaseUser, currentProfile, hasPerm } = useApp();
+  const {
+    T,
+    lang,
+    products,
+    suppliers,
+    purchases,
+    supplierPayments,
+    sales,
+    returns,
+    expenses,
+    customerDues,
+    settings,
+    isOwner,
+    importJuneSummary,
+    toast,
+    firebaseUser,
+    currentProfile,
+    hasPerm,
+  } = useApp();
 
   const totalPurchases = purchases.reduce((a, x) => a + num(x.total), 0);
   const netSales =
@@ -30,6 +48,35 @@ export function DashboardPage({
     (a, s) => a + calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns),
     0
   );
+  const totalCustomerDue = customerDues.reduce(
+    (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
+    0
+  );
+  const initialCapital =
+    num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
+  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses;
+  const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
+  const canImportJune =
+    (isOwner || (hasPerm('products') && hasPerm('purchases') && hasPerm('sales'))) &&
+    !suppliers.some((s) => s.id === 'sup_shafiq_cloth');
+  const [importing, setImporting] = React.useState(false);
+
+  const handleImportJune = async () => {
+    if (!window.confirm(T('জুন মাসের কনফার্ম করা পুরো হিসাব (৩ সাপ্লায়ার, ৪ চালান, ৫ পিস স্টক, ৪ কাস্টমার বাকি ৳১০,৯০০ ও পুঁজি ৳৮,১৫০) যোগ করবেন?', 'Import the verified June summary?'))) return;
+    setImporting(true);
+    try {
+      const res = await importJuneSummary();
+      toast(
+        res.capitalSaved
+          ? T('জুন মাসের পুরো হিসাব সফলভাবে যুক্ত হয়েছে!', 'June summary imported successfully!')
+          : T('হিসাব যুক্ত হয়েছে! পুঁজি ৳৮,১৫০ হিসেবে হিসাব হচ্ছে।', 'Summary imported! Capital set to ৳8,150.')
+      );
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const activeVariantsCount = products
     .filter((p) => p.active)
@@ -88,6 +135,25 @@ export function DashboardPage({
         </button>
       </div>
 
+      {canImportJune ? (
+        <div className="panel" style={{ borderColor: '#d8b66a', background: '#fffaf0' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+            <div>
+              <h3 style={{ margin: '0 0 4px' }}>{T('জুন মাসের কনফার্ম করা হিসাব একবারেই যোগ করুন', 'Import verified June summary')}</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                {T(
+                  'পুঁজি ৳৮,১৫০ · ক্রয় ৳২১,৬৫০ · বিক্রি ৳২৫,৩০০ · স্টক ৫ পিস (৳২,৩৯৮) · বাকি ৳১০,৯০০ · ক্যাশ ৳৯০০ · লাভ ৳৬,০৪৮',
+                  'Capital ৳8,150 · Purchases ৳21,650 · Sales ৳25,300 · Stock 5 pcs · Dues ৳10,900 · Cash ৳900 · Profit ৳6,048'
+                )}
+              </p>
+            </div>
+            <button type="button" className="btn" disabled={importing} onClick={() => void handleImportJune()}>
+              {importing ? T('যোগ হচ্ছে...', 'Importing...') : T('হিসাব যোগ করুন', 'Import summary')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="stats">
         <StatCard label={T('মোট ক্রয়', 'Total purchases')} value={money(totalPurchases)} note={T('সকল ক্রয় ইনভয়েস', 'All purchase invoices')} />
         <StatCard label={T('মোট বিক্রয়', 'Net sales')} value={money(netSales)} note={T('রিটার্ন বাদে', 'After returns')} />
@@ -96,10 +162,17 @@ export function DashboardPage({
       </div>
 
       <div className="stats">
+        <StatCard label={T('হাতে ক্যাশ', 'Cash in hand')} value={money(cashInHand)} note={T(`পুঁজি ${money(initialCapital)}`, `Capital ${money(initialCapital)}`)} />
+        <StatCard label={T('কাস্টমার বাকি', 'Customer due')} value={money(totalCustomerDue)} note={T('বাকি পাওনা', 'Receivables')} />
+        <StatCard label={T('সাপ্লায়ার বকেয়া', 'Supplier due')} value={money(totalSupplierDue)} note={T('সাপ্লায়ারকে দেয়', 'Payables')} />
+        <StatCard label={T('মোট বর্তমান সম্পদ', 'Total assets')} value={money(totalAssets)} note={T('ক্যাশ + বাকি + স্টক', 'Cash + dues + stock')} />
+      </div>
+
+      <div className="stats">
         <StatCard label={T('মোট স্টক ইউনিট', 'Stock units')} value={totalStockUnits} note={T('সব পণ্য ও ভ্যারিয়েন্ট', 'All products & variants')} />
         <StatCard label={T('গ্রস লাভ', 'Gross profit')} value={money(gross)} />
         <StatCard label={T('পরিচালন খরচ', 'Operating expenses')} value={money(totalExpenses)} />
-        <StatCard label={T('সাপ্লায়ার বকেয়া', 'Supplier due')} value={money(totalSupplierDue)} />
+        <StatCard label={T('শুরুর পুঁজি', 'Opening capital')} value={money(initialCapital)} />
       </div>
 
       <div className="grid-2">
@@ -121,11 +194,18 @@ export function DashboardPage({
             <span>{T('মোট সাপ্লায়ার', 'Suppliers')}</span>
             <b>{suppliers.length}</b>
           </div>
-          {hasPerm('products') ? (
-            <button type="button" className="btn secondary" style={{ marginTop: 12 }} onClick={() => onGo('products')}>
-              {T('স্টক দেখুন', 'View stock')}
-            </button>
-          ) : null}
+          <div className="quick-actions" style={{ marginTop: 12 }}>
+            {hasPerm('products') ? (
+              <button type="button" className="btn secondary" onClick={() => onGo('products')}>
+                {T('স্টক দেখুন', 'View stock')}
+              </button>
+            ) : null}
+            {(hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports')) ? (
+              <button type="button" className="btn" onClick={() => onGo('dues')}>
+                {T('বাকি ও ক্যাশ দেখুন', 'View dues & cash')}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div className="panel">
