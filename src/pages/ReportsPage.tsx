@@ -24,15 +24,25 @@ export function ReportsPage() {
     (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
     0
   );
-  const remainingLoans = loans.reduce(
-    (a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)),
-    0
-  );
+  const remainingLoansTaken = loans
+    .filter((l) => l.direction !== 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const remainingLoansGiven = loans
+    .filter((l) => l.direction === 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
   const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
   const initialCapital =
     num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExp + remainingLoans;
-  const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
+  const cashInHand =
+    initialCapital +
+    netSales -
+    totalPurchases +
+    totalSupplierDue -
+    totalCustomerDue -
+    totalExp +
+    remainingLoansTaken -
+    remainingLoansGiven;
+  const totalAssets = cashInHand + totalCustomerDue + remainingLoansGiven + totalStockVal;
 
   const stockRows: Array<{ name: string; variant: string; stock: number; avg: number; value: number }> = [];
   products.forEach((p) => {
@@ -92,8 +102,9 @@ export function ReportsPage() {
 
   const handleExportLoans = () =>
     exportCSV('ilmaya-loans.csv', [
-      ['Lender', 'Phone', 'Date', 'Total', 'Repaid', 'Remaining', 'Status', 'Note'],
+      ['Type', 'Person', 'Phone', 'Date', 'Total', 'Paid/Collected', 'Remaining', 'Status', 'Note'],
       ...loans.map((l) => [
+        l.direction === 'given' ? 'Given' : 'Taken',
         l.lender,
         l.phone,
         l.date,
@@ -133,9 +144,10 @@ export function ReportsPage() {
           <div className="summary-row"><span>{T('কাস্টমার বাকি', 'Customer due')}</span><b>{money(totalCustomerDue)}</b></div>
           <div className="summary-row"><span>{T('স্টকের ক্রয়মূল্য', 'Stock value')}</span><b>{money(totalStockVal)}</b></div>
           <div className="summary-row"><span>{T('সাপ্লায়ার বকেয়া', 'Supplier due')}</span><b>{money(totalSupplierDue)}</b></div>
-          <div className="summary-row"><span>{T('বাকি ঋণ (লোন)', 'Active loans')}</span><b>{money(remainingLoans)}</b></div>
+          <div className="summary-row"><span>{T('বাকি ঋণ (দিতে হবে)', 'Loans taken (payable)')}</span><b>{money(remainingLoansTaken)}</b></div>
+          <div className="summary-row"><span>{T('পাওনা ঋণ (পাবেন)', 'Loans given (receivable)')}</span><b>{money(remainingLoansGiven)}</b></div>
           <div className="summary-row"><b>{T('মোট বর্তমান সম্পদ', 'Total current assets')}</b><b>{money(totalAssets)}</b></div>
-          <div className="summary-row"><b>{T('নিট সম্পদ (দায় বাদে)', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoans)}</b></div>
+          <div className="summary-row"><b>{T('নিট সম্পদ (দায় বাদে)', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoansTaken)}</b></div>
         </div>
 
         <div className="panel">

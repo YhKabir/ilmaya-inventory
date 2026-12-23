@@ -183,6 +183,7 @@ interface AppContextValue {
     totalAmount: number;
     paidAmount: number;
     note: string;
+    direction?: 'taken' | 'given';
   }) => Promise<void>;
   repayLoan: (loan: Loan, amount: number) => Promise<void>;
   deleteLoan: (id: string) => Promise<void>;
@@ -935,6 +936,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 totalAmount: num(x.totalAmount),
                 paidAmount: num(x.paidAmount),
                 note: String(x.note || ''),
+                direction: x.direction === 'given' ? ('given' as const) : ('taken' as const),
                 status: x.status === 'settled' ? ('settled' as const) : ('active' as const),
                 createdBy: String(x.createdBy || ''),
               };
@@ -2370,9 +2372,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveLoan: AppContextValue['saveLoan'] = async (input) => {
     const uid = requireUid();
     const lender = input.lender.trim();
-    if (!lender) throw new Error(T('পাওনাদারের নাম দিন', 'Lender name is required'));
+    if (!lender) throw new Error(T('নাম দিন', 'Name is required'));
     const totalAmount = num(input.totalAmount);
     const paidAmount = Math.min(totalAmount, num(input.paidAmount));
+    const direction: 'taken' | 'given' = input.direction === 'given' ? 'given' : 'taken';
     const status: 'active' | 'settled' = paidAmount >= totalAmount ? 'settled' : 'active';
     const id = input.id || makeId('loan');
     try {
@@ -2384,6 +2387,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           totalAmount,
           paidAmount,
           note: input.note.trim().slice(0, 300),
+          direction,
           status,
           updatedAt: serverTimestamp(),
         });
@@ -2395,13 +2399,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           totalAmount,
           paidAmount,
           note: input.note.trim().slice(0, 300),
+          direction,
           status,
           createdBy: uid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
-      await logAudit(input.id ? 'Update loan' : 'Add loan', lender, `৳${totalAmount - paidAmount} remaining`);
+      await logAudit(input.id ? 'Update loan' : direction === 'given' ? 'Give loan' : 'Take loan', lender, `৳${totalAmount - paidAmount} remaining`);
     } catch (err) {
       handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, `loans/${id}`);
     }
@@ -2617,6 +2622,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         totalAmount: totalAmt,
         paidAmount: paidAmt,
         note: String(l.note || '').slice(0, 300),
+        direction: l.direction === 'given' ? 'given' : 'taken',
         status: paidAmt >= totalAmt ? 'settled' : 'active',
         createdBy: uid,
         createdAt: serverTimestamp(),

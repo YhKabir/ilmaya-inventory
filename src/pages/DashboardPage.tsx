@@ -71,14 +71,24 @@ export function DashboardPage({
     (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
     0
   );
-  const remainingLoans = loans.reduce(
-    (a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)),
-    0
-  );
+  const remainingLoansTaken = loans
+    .filter((l) => l.direction !== 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const remainingLoansGiven = loans
+    .filter((l) => l.direction === 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
   const initialCapital =
     num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses + remainingLoans;
-  const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
+  const cashInHand =
+    initialCapital +
+    netSales -
+    totalPurchases +
+    totalSupplierDue -
+    totalCustomerDue -
+    totalExpenses +
+    remainingLoansTaken -
+    remainingLoansGiven;
+  const totalAssets = cashInHand + totalCustomerDue + remainingLoansGiven + totalStockVal;
   const canImportJune =
     (isOwner || (hasPerm('products') && hasPerm('purchases') && hasPerm('sales'))) &&
     !suppliers.some((s) => s.id === 'sup_shafiq_cloth');

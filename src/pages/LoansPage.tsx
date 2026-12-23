@@ -23,7 +23,17 @@ export function LoansPage() {
   const [showAdd, setShowAdd] = useState(false);
   const [repaying, setRepaying] = useState<Loan | null>(null);
   const [repayAmt, setRepayAmt] = useState('');
-  const [form, setForm] = useState({
+  const [filter, setFilter] = useState<'all' | 'taken' | 'given'>('all');
+  const [form, setForm] = useState<{
+    direction: 'taken' | 'given';
+    lender: string;
+    phone: string;
+    date: string;
+    totalAmount: string;
+    paidAmount: string;
+    note: string;
+  }>({
+    direction: 'taken',
     lender: '',
     phone: '',
     date: today(),
@@ -32,22 +42,35 @@ export function LoansPage() {
     note: '',
   });
 
-  const totalBorrowed = loans.reduce((a, l) => a + num(l.totalAmount), 0);
-  const totalRepaid = loans.reduce((a, l) => a + num(l.paidAmount), 0);
-  const remainingLoans = loans.reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
-  const activeCount = loans.filter((l) => num(l.totalAmount) - num(l.paidAmount) > 0).length;
+  const isGiven = (l: Loan) => l.direction === 'given';
 
-  const hasIlmaLoan = loans.some((l) => l.lender.includes('ইলমা'));
+  const takenLoans = loans.filter((l) => !isGiven(l));
+  const givenLoans = loans.filter((l) => isGiven(l));
 
-  const openNew = () => {
+  const remainingLoansTaken = takenLoans.reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const activeTakenCount = takenLoans.filter((l) => num(l.totalAmount) - num(l.paidAmount) > 0).length;
+
+  const remainingLoansGiven = givenLoans.reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const activeGivenCount = givenLoans.filter((l) => num(l.totalAmount) - num(l.paidAmount) > 0).length;
+
+  const totalRepaid = takenLoans.reduce((a, l) => a + num(l.paidAmount), 0);
+  const totalCollected = givenLoans.reduce((a, l) => a + num(l.paidAmount), 0);
+  const totalSettled = totalRepaid + totalCollected;
+
+  const visibleLoans = filter === 'all' ? loans : filter === 'given' ? givenLoans : takenLoans;
+
+  const hasIlmaLoan = loans.some((l) => !isGiven(l) && l.lender.includes('ইলমা'));
+
+  const openNew = (direction: 'taken' | 'given') => {
     setEditing(null);
-    setForm({ lender: '', phone: '', date: today(), totalAmount: '', paidAmount: '0', note: '' });
+    setForm({ direction, lender: '', phone: '', date: today(), totalAmount: '', paidAmount: '0', note: '' });
     setShowAdd(true);
   };
 
   const openEdit = (l: Loan) => {
     setEditing(l);
     setForm({
+      direction: isGiven(l) ? 'given' : 'taken',
       lender: l.lender,
       phone: l.phone,
       date: l.date || today(),
@@ -63,6 +86,7 @@ export function LoansPage() {
     try {
       await saveLoan({
         id: editing?.id,
+        direction: form.direction,
         lender: form.lender,
         phone: form.phone,
         date: form.date,
@@ -71,7 +95,11 @@ export function LoansPage() {
         note: form.note,
       });
       setShowAdd(false);
-      toast(T('ঋণের হিসাব সংরক্ষিত হয়েছে', 'Loan saved'));
+      toast(
+        form.direction === 'given'
+          ? T('ঋণ দেওয়ার হিসাব সংরক্ষিত হয়েছে', 'Given loan saved')
+          : T('ঋণ নেওয়ার হিসাব সংরক্ষিত হয়েছে', 'Taken loan saved')
+      );
     } catch (err) {
       toast((err as Error).message);
     }
@@ -80,11 +108,16 @@ export function LoansPage() {
   const handleRepay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!repaying) return;
+    const given = isGiven(repaying);
     try {
       await repayLoan(repaying, num(repayAmt));
       setRepaying(null);
       setRepayAmt('');
-      toast(T('ঋণ পরিশোধ যুক্ত হয়েছে', 'Repayment recorded'));
+      toast(
+        given
+          ? T('টাকা আদায় যুক্ত হয়েছে', 'Collection recorded')
+          : T('ঋণ পরিশোধ যুক্ত হয়েছে', 'Repayment recorded')
+      );
     } catch (err) {
       toast((err as Error).message);
     }
@@ -103,6 +136,7 @@ export function LoansPage() {
   const handleAddIlmaHistory = async () => {
     try {
       await saveLoan({
+        direction: 'taken',
         lender: 'ইলমা',
         phone: '',
         date: '2026-06-01',
@@ -120,12 +154,17 @@ export function LoansPage() {
     <div>
       <PageHead
         title={T('ঋণ ও পরিশোধ', 'Loans & repayments')}
-        sub={T('পণ্য কেনা বা ব্যবসার প্রয়োজনে নেওয়া ঋণের আলাদা হিসাব (লাভ বা কাস্টমার বাকির সাথে মেশে না)', 'Track borrowed funds separately from profit and customer dues')}
+        sub={T('ঋণ নেওয়া ও ব্যবসার টাকা থেকে কাউকে ঋণ দেওয়ার আলাদা হিসাব (লাভ বা কাস্টমার বাকির সাথে মেশে না)', 'Track borrowed and lent funds separately from profit and customer dues')}
         action={
           canEdit ? (
-            <button type="button" className="btn" onClick={openNew}>
-              {T('+ নতুন ঋণ যোগ', '+ Add loan')}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn" onClick={() => openNew('taken')}>
+                {T('+ ঋণ নিলাম', '+ Borrowed')}
+              </button>
+              <button type="button" className="btn secondary" onClick={() => openNew('given')}>
+                {T('+ ঋণ দিলাম', '+ Lent out')}
+              </button>
+            </div>
           ) : null
         }
       />
@@ -150,26 +189,66 @@ export function LoansPage() {
       ) : null}
 
       <div className="stats">
-        <StatCard label={T('মোট বাকি ঋণ', 'Remaining loan')} value={money(remainingLoans)} note={T(`${activeCount} টি সক্রিয় ঋণ`, `${activeCount} active loans`)} />
-        <StatCard label={T('মোট পরিশোধিত', 'Total repaid')} value={money(totalRepaid)} />
-        <StatCard label={T('মোট নেওয়া ঋণ', 'Total borrowed')} value={money(totalBorrowed)} />
+        <StatCard
+          label={T('বাকি ঋণ (দিতে হবে)', 'Payable (taken)')}
+          value={money(remainingLoansTaken)}
+          note={T(`${activeTakenCount} টি সক্রিয় ঋণ`, `${activeTakenCount} active`)}
+        />
+        <StatCard
+          label={T('পাওনা ঋণ (পাবেন)', 'Receivable (given)')}
+          value={money(remainingLoansGiven)}
+          note={T(`${activeGivenCount} জনের কাছে পাওনা`, `${activeGivenCount} active`)}
+        />
+        <StatCard
+          label={T('মোট পরিশোধ / আদায়', 'Total repaid / collected')}
+          value={money(totalSettled)}
+          note={T(`পরিশোধ: ${money(totalRepaid)} · আদায়: ${money(totalCollected)}`, `Repaid: ${money(totalRepaid)} · Collected: ${money(totalCollected)}`)}
+        />
       </div>
 
       <div className="panel">
-        <h3>{T('ঋণের তালিকা', 'Loan list')}</h3>
-        {loans.length === 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h3 style={{ margin: 0 }}>{T('ঋণের তালিকা', 'Loan list')}</h3>
+          <div className="inline-flex rounded-lg border border-[#650b2c]/20 p-0.5 bg-[#faf4f6]">
+            {([
+              { id: 'all', label: T('সব', 'All') },
+              { id: 'taken', label: T('ঋণ নেওয়া', 'Taken') },
+              { id: 'given', label: T('ঋণ দেওয়া', 'Given') },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={`px-3 py-1 text-[12px] font-semibold rounded-md transition-colors cursor-pointer ${
+                  filter === tab.id
+                    ? 'bg-[#650b2c] text-white'
+                    : 'text-[#5b3341] hover:bg-[#650b2c]/10'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {visibleLoans.length === 0 ? (
           <div className="empty" style={{ padding: '24px 0', textAlign: 'center' }}>
-            {T('এখনো কোনো ঋণের হিসাব নেই', 'No loans recorded yet')}
+            {filter === 'given'
+              ? T('কাউকে ঋণ দেওয়ার কোনো হিসাব নেই', 'No given loans recorded yet')
+              : filter === 'taken'
+              ? T('কারো কাছ থেকে ঋণ নেওয়ার হিসাব নেই', 'No taken loans recorded yet')
+              : T('এখনো কোনো ঋণের হিসাব নেই', 'No loans recorded yet')}
           </div>
         ) : (
           <div className="flex flex-col divide-y divide-[#650b2c]/12">
-            {loans.map((l) => {
+            {visibleLoans.map((l) => {
+              const given = isGiven(l);
               const rem = Math.max(0, num(l.totalAmount) - num(l.paidAmount));
               const settled = rem <= 0;
               const isRepayingRow = repaying?.id === l.id;
               return (
                 <div key={l.id} className="py-3 first:pt-1 last:pb-1">
-                  {/* Line 1: Date + Lender + Remaining balance */}
+                  {/* Line 1: Date + Person + Direction tag + Remaining balance */}
                   <div className="flex items-baseline justify-between gap-2">
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
                       <span className="text-[12px] text-[#7a5865] whitespace-nowrap">
@@ -178,17 +257,28 @@ export function LoansPage() {
                       <b className="text-[15px] text-[#3a071b] break-words">
                         {l.lender}
                       </b>
+                      <span
+                        className={`text-[11px] font-semibold whitespace-nowrap ${
+                          given ? 'text-[#1d4ed8]' : 'text-[#9a3412]'
+                        }`}
+                      >
+                        [{given ? T('দেওয়া', 'Given') : T('নেওয়া', 'Taken')}]
+                      </span>
                     </div>
                     <b
                       className={`text-[15px] whitespace-nowrap shrink-0 ${
-                        settled ? 'text-[#2e7d32]' : 'text-[#b42318]'
+                        settled ? 'text-[#2e7d32]' : given ? 'text-[#1d4ed8]' : 'text-[#b42318]'
                       }`}
                     >
-                      {settled ? T('পরিশোধিত', 'Settled') : money(rem)}
+                      {settled
+                        ? given
+                          ? T('আদায়কৃত', 'Collected')
+                          : T('পরিশোধিত', 'Settled')
+                        : money(rem)}
                     </b>
                   </div>
 
-                  {/* Line 2: Actions (or inline Repay input) + Paid amount */}
+                  {/* Line 2: Actions (or inline Repay/Collect input) + Paid/Collected amount */}
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     {isRepayingRow ? (
                       <form
@@ -203,7 +293,7 @@ export function LoansPage() {
                           step="0.01"
                           required
                           autoFocus
-                          placeholder={T('কত পরিশোধ?', 'Amount?')}
+                          placeholder={given ? T('কত আদায়?', 'Collected?') : T('কত পরিশোধ?', 'Amount?')}
                           value={repayAmt}
                           onChange={(e) => setRepayAmt(e.target.value)}
                           style={{ width: 112, minHeight: 30, padding: '3px 8px', fontSize: 13 }}
@@ -239,7 +329,7 @@ export function LoansPage() {
                               setRepayAmt('');
                             }}
                           >
-                            {T('পরিশোধ', 'Repay')}
+                            {given ? T('আদায়', 'Collect') : T('পরিশোধ', 'Repay')}
                           </button>
                         ) : null}
                         {canEdit ? (
@@ -266,7 +356,8 @@ export function LoansPage() {
                     )}
 
                     <span className="text-[12px] text-[#6d4e5a] whitespace-nowrap">
-                      {T('পরিশোধ:', 'Paid:')} <b className="text-[#3a071b]">{money(l.paidAmount)}</b>
+                      {given ? T('আদায়:', 'Collected:') : T('পরিশোধ:', 'Paid:')}{' '}
+                      <b className="text-[#3a071b]">{money(l.paidAmount)}</b>
                     </span>
                   </div>
                 </div>
@@ -280,22 +371,60 @@ export function LoansPage() {
         <h3>{T('ঋণ হিসাব কীভাবে কাজ করে?', 'How loan accounting works')}</h3>
         <p className="muted" style={{ marginTop: 0, lineHeight: 1.65 }}>
           {T(
-            'কারো কাছ থেকে ঋণ নিলে হাতের ক্যাশ সাথে সাথেই বেড়ে যায়, কিন্তু এটি আপনার লাভ বা কাস্টমার বাকির সাথে যোগ হয় না। পরে টাকা ফেরত দিলে "পরিশোধ" বাটনে ক্লিক করে পরিমাণ লিখে "ওকে" দিলে বাকি ঋণ ও হাতের ক্যাশ দুইটাই কমে যাবে।',
-            'Borrowing funds increases your cash in hand without inflating profit or customer dues. Click "Repay", enter the amount, and press OK to reduce both remaining loan balance and live cash.'
+            'কারো কাছ থেকে ঋণ নিলে হাতের ক্যাশ বেড়ে যায় এবং পরিশোধ করলে কমে যায়। আবার ব্যবসার টাকা থেকে কাউকে ঋণ দিলে হাতের ক্যাশ কমে পাওনা ঋণে যোগ হয় এবং টাকা ফেরত পেলে ("আদায়") আবার ক্যাশে যোগ হয়। কোনো ঋণই আপনার লাভ বা কাস্টমার বাকির সাথে মেশে না।',
+            'Borrowing adds to cash in hand and repaying reduces it. Lending business cash moves money from cash into receivable loans, and collecting brings it back to cash. Neither affects your profit or customer dues.'
           )}
         </p>
       </div>
 
       {showAdd ? (
         <Modal
-          title={editing ? T('ঋণ হিসাব আপডেট', 'Edit loan') : T('নতুন ঋণ যোগ করুন', 'New loan')}
+          title={
+            editing
+              ? T('ঋণ হিসাব আপডেট', 'Edit loan')
+              : form.direction === 'given'
+              ? T('ব্যবসার টাকা থেকে ঋণ দিন', 'Record loan given')
+              : T('নতুন ঋণ নেওয়া যোগ করুন', 'Record loan taken')
+          }
           onClose={() => setShowAdd(false)}
           maxWidth={520}
         >
           <form onSubmit={(e) => void handleSave(e)}>
+            <div className="field-wrap" style={{ marginBottom: 12 }}>
+              <label>{T('ধরন *', 'Type *')}</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, direction: 'taken' })}
+                  className={`py-2 px-3 rounded-lg border text-[13px] font-semibold cursor-pointer transition-colors ${
+                    form.direction === 'taken'
+                      ? 'border-[#650b2c] bg-[#650b2c] text-white'
+                      : 'border-[#650b2c]/25 bg-white text-[#4b2331]'
+                  }`}
+                >
+                  {T('ঋণ নেওয়া (আমি নিলাম)', 'Taken (I borrowed)')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, direction: 'given' })}
+                  className={`py-2 px-3 rounded-lg border text-[13px] font-semibold cursor-pointer transition-colors ${
+                    form.direction === 'given'
+                      ? 'border-[#650b2c] bg-[#650b2c] text-white'
+                      : 'border-[#650b2c]/25 bg-white text-[#4b2331]'
+                  }`}
+                >
+                  {T('ঋণ দেওয়া (ক্যাশ থেকে দিলাম)', 'Given (from cash)')}
+                </button>
+              </div>
+            </div>
+
             <div className="form-grid">
               <div className="field-wrap">
-                <label>{T('যার কাছ থেকে ঋণ নেওয়া হয়েছে *', 'Lender name *')}</label>
+                <label>
+                  {form.direction === 'given'
+                    ? T('যাকে ঋণ দিচ্ছেন *', 'Borrower name *')
+                    : T('যার কাছ থেকে ঋণ নেওয়া হয়েছে *', 'Lender name *')}
+                </label>
                 <input
                   className="field"
                   required
@@ -333,7 +462,11 @@ export function LoansPage() {
                 />
               </div>
               <div className="field-wrap">
-                <label>{T('ইতিমধ্যে পরিশোধিত (৳)', 'Already repaid (৳)')}</label>
+                <label>
+                  {form.direction === 'given'
+                    ? T('ইতিমধ্যে আদায় (৳)', 'Already collected (৳)')
+                    : T('ইতিমধ্যে পরিশোধিত (৳)', 'Already repaid (৳)')}
+                </label>
                 <input
                   className="field"
                   type="number"
@@ -347,7 +480,11 @@ export function LoansPage() {
                 <label>{T('উদ্দেশ্য / নোট', 'Purpose / note')}</label>
                 <input
                   className="field"
-                  placeholder={T('যেমন: পণ্য কেনার জন্য', 'e.g. For buying stock')}
+                  placeholder={
+                    form.direction === 'given'
+                      ? T('যেমন: ব্যক্তিগত প্রয়োজনে ধার', 'e.g. Personal short-term loan')
+                      : T('যেমন: পণ্য কেনার জন্য', 'e.g. For buying stock')
+                  }
                   value={form.note}
                   onChange={(e) => setForm({ ...form, note: e.target.value })}
                 />

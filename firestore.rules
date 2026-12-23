@@ -316,7 +316,7 @@ service cloud.firestore {
 
     function isValidLoan(data) {
       return data.keys().hasAll(['lender', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['lender', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['lender', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'direction', 'status', 'createdBy', 'createdAt', 'updatedAt']) &&
         isStr(data.lender, 1, 160) &&
         isStr(data.phone, 0, 60) &&
         isStr(data.date, 0, 20) &&
@@ -324,6 +324,7 @@ service cloud.firestore {
         isNum(data.paidAmount, 0, 1000000000) &&
         data.paidAmount <= data.totalAmount &&
         isStr(data.note, 0, 300) &&
+        (!('direction' in data) || data.direction in ['taken', 'given']) &&
         data.status in ['active', 'settled'] &&
         isValidId(data.createdBy) &&
         data.createdAt is timestamp &&
@@ -628,7 +629,7 @@ service cloud.firestore {
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['lender', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'status', 'updatedAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['lender', 'phone', 'date', 'totalAmount', 'paidAmount', 'note', 'direction', 'status', 'updatedAt']) &&
         hasAnyPerm(['purchases', 'expenses', 'sales']);
       allow delete: if isValidId(loanId) && isOwner();
     }

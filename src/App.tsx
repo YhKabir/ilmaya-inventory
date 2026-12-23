@@ -206,7 +206,7 @@ function Shell() {
                       onClick={() => go('dues')}
                     >
                       <i><Wallet size={17} /></i>
-                      <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
+                      <span>{T('বাকি', 'Dues')}</span>
                     </button>
                   ) : null}
                   {k === 'expenses' && canLoans ? (
@@ -228,7 +228,7 @@ function Shell() {
                   onClick={() => go('dues')}
                 >
                   <i><Wallet size={17} /></i>
-                  <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
+                  <span>{T('বাকি', 'Dues')}</span>
                 </button>
               ) : null}
               {!hasPerm('expenses') && canLoans ? (

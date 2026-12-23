@@ -59,11 +59,24 @@ export function CustomerDuesPage() {
     (a, s) => a + calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns),
     0
   );
-  const remainingLoans = loans.reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const remainingLoansTaken = loans
+    .filter((l) => l.direction !== 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
+  const remainingLoansGiven = loans
+    .filter((l) => l.direction === 'given')
+    .reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
   const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
   const initialCapital = num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses + remainingLoans;
-  const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
+  const cashInHand =
+    initialCapital +
+    netSales -
+    totalPurchases +
+    totalSupplierDue -
+    totalCustomerDue -
+    totalExpenses +
+    remainingLoansTaken -
+    remainingLoansGiven;
+  const totalAssets = cashInHand + totalCustomerDue + remainingLoansGiven + totalStockVal;
   const activeCount = customerDues.filter((d) => num(d.totalAmount) - num(d.paidAmount) > 0).length;
 
   const openNew = () => {
@@ -204,8 +217,6 @@ export function CustomerDuesPage() {
 
       <div className="stats">
         <StatCard label={T('মোট কাস্টমার বাকি', 'Total customer due')} value={money(totalCustomerDue)} note={T(`${activeCount} জনের কাছে বাকি`, `${activeCount} pending accounts`)} />
-        <StatCard label={T('হাতে ক্যাশ', 'Cash in hand')} value={money(cashInHand)} note={T('বিক্রি, বাকি ও খরচ সমন্বিত', 'Live cash balance')} />
-        <StatCard label={T('শুরুর পুঁজি', 'Opening capital')} value={money(initialCapital)} note={T('মোট মূলধন', 'Initial investment')} />
         <StatCard label={T('মোট বর্তমান সম্পদ', 'Total current assets')} value={money(totalAssets)} note={T('ক্যাশ + বাকি + স্টক', 'Cash + dues + stock')} />
       </div>
 
@@ -337,9 +348,10 @@ export function CustomerDuesPage() {
           <div className="summary-row"><span>{T('কাস্টমারের কাছে পাওনা', 'Customer receivables')}</span><b>{money(totalCustomerDue)}</b></div>
           <div className="summary-row"><span>{T('অবিক্রিত স্টকের মূল্য', 'Unsold stock value')}</span><b>{money(totalStockVal)}</b></div>
           <div className="summary-row"><span>{T('সাপ্লায়ারকে দেয় (বকেয়া)', 'Supplier payables')}</span><b>{money(totalSupplierDue)}</b></div>
-          <div className="summary-row"><span>{T('বাকি ঋণ (লোন)', 'Active loans')}</span><b>{money(remainingLoans)}</b></div>
+          <div className="summary-row"><span>{T('বাকি ঋণ (দিতে হবে)', 'Loans taken (payable)')}</span><b>{money(remainingLoansTaken)}</b></div>
+          <div className="summary-row"><span>{T('পাওনা ঋণ (পাবেন)', 'Loans given (receivable)')}</span><b>{money(remainingLoansGiven)}</b></div>
           <div className="summary-row"><span>{T('মোট আদায়কৃত বাকি', 'Total collected dues')}</span><b>{money(totalCollected)}</b></div>
-          <div className="summary-row"><b>{T('মোট নিট সম্পদ', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoans)}</b></div>
+          <div className="summary-row"><b>{T('মোট নিট সম্পদ', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoansTaken)}</b></div>
         </div>
 
         <div className="panel">

@@ -243,6 +243,7 @@
         "totalAmount": { "type": "number" },
         "paidAmount": { "type": "number" },
         "note": { "type": "string", "maxLength": 300 },
+        "direction": { "type": "string", "enum": ["taken", "given"] },
         "status": { "type": "string", "enum": ["active", "settled"] },
         "createdBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },

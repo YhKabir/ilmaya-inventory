@@ -260,6 +260,7 @@ export interface Loan {
   totalAmount: number;
   paidAmount: number;
   note: string;
+  direction?: 'taken' | 'given';
   status: 'active' | 'settled';
   createdBy?: string;
 }
