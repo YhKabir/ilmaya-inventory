@@ -232,6 +232,24 @@
       },
       "required": ["customer", "phone", "date", "totalAmount", "paidAmount", "note", "status", "createdBy", "createdAt", "updatedAt"]
     },
+    "Loan": {
+      "title": "Loan",
+      "description": "Business loan / borrowed funds record for buying stock or operations, tracking lender, repaid amount, and remaining balance.",
+      "type": "object",
+      "properties": {
+        "lender": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 20 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["active", "settled"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lender", "phone", "date", "totalAmount", "paidAmount", "note", "status", "createdBy", "createdAt", "updatedAt"]
+    },
     "BusinessSettings": {
       "title": "BusinessSettings",
       "description": "Global business branding, currency, and opening capital settings.",
@@ -297,6 +315,10 @@
     "/customerDues/{dueId}": {
       "schema": { "$ref": "#/entities/CustomerDue" },
       "description": "Customer receivable / due accounts and payment collections."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Business loans borrowed from lenders and repayment tracking."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/BusinessSettings" },

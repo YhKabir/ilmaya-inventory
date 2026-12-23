@@ -12,6 +12,7 @@ import {
   Settings,
   Menu,
   Wallet,
+  HandCoins,
 } from 'lucide-react';
 import { AppProvider, useApp } from './AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -26,11 +27,12 @@ import { ReportsPage } from './pages/ReportsPage';
 import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { CustomerDuesPage } from './pages/CustomerDuesPage';
+import { LoansPage } from './pages/LoansPage';
 import { PublicCatalogPage } from './pages/PublicCatalogPage';
 import { ALL_MODULES, MODULE_LABELS, NAV_LABELS, type ModuleKey } from './types';
 import { dateFmt, today } from './utils';
 
-type NavPage = ModuleKey | 'dues';
+type NavPage = ModuleKey | 'dues' | 'loans';
 
 const NAV_ICONS: Record<ModuleKey, React.ReactNode> = {
   dashboard: <LayoutGrid size={17} />,
@@ -67,15 +69,19 @@ function Shell() {
 
   const isStaff = Boolean(firebaseUser && allowedModules.length > 0);
   const canDues = hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
+  const canLoans = hasPerm('purchases') || hasPerm('expenses') || hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
 
   useEffect(() => {
-    if (isStaff && page !== 'dues' && !allowedModules.includes(page)) {
+    if (isStaff && page !== 'dues' && page !== 'loans' && !allowedModules.includes(page)) {
       setPage(allowedModules[0]);
     }
     if (isStaff && page === 'dues' && !canDues) {
       setPage(allowedModules[0]);
     }
-  }, [isStaff, allowedModules, page, canDues]);
+    if (isStaff && page === 'loans' && !canLoans) {
+      setPage(allowedModules[0]);
+    }
+  }, [isStaff, allowedModules, page, canDues, canLoans]);
 
   const go = (next: NavPage) => {
     if (next === 'dues') {
@@ -84,6 +90,15 @@ function Shell() {
         return;
       }
       setPage('dues');
+      setSidebarOpen(false);
+      return;
+    }
+    if (next === 'loans') {
+      if (!canLoans) {
+        toast(T('এই মডিউলের পারমিশন আপনার নেই', 'You do not have permission for this module'));
+        return;
+      }
+      setPage('loans');
       setSidebarOpen(false);
       return;
     }
@@ -109,6 +124,8 @@ function Shell() {
   const pageTitle = isStaff
     ? page === 'dues'
       ? T('বাকি কাস্টমার ও ক্যাশ', 'Customer Dues & Cash')
+      : page === 'loans'
+      ? T('ঋণ ও পরিশোধ', 'Loans & Repayments')
       : MODULE_LABELS[page][lang === 'bn' ? 0 : 1]
     : T('পণ্য ক্যাটালগ', 'Product Catalogue');
 
@@ -124,6 +141,8 @@ function Shell() {
         );
       case 'dues':
         return <CustomerDuesPage />;
+      case 'loans':
+        return <LoansPage />;
       case 'products':
         return <ProductsPage onOpenSale={() => setQuickSale(true)} />;
       case 'purchases':
@@ -190,6 +209,16 @@ function Shell() {
                       <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
                     </button>
                   ) : null}
+                  {k === 'expenses' && canLoans ? (
+                    <button
+                      type="button"
+                      className={`nav ${page === 'loans' ? 'active' : ''}`}
+                      onClick={() => go('loans')}
+                    >
+                      <i><HandCoins size={17} /></i>
+                      <span>{T('ঋণ', 'Loans')}</span>
+                    </button>
+                  ) : null}
                 </React.Fragment>
               ))}
               {!hasPerm('sales') && canDues ? (
@@ -200,6 +229,16 @@ function Shell() {
                 >
                   <i><Wallet size={17} /></i>
                   <span>{T('বাকি ও ক্যাশ', 'Dues & Cash')}</span>
+                </button>
+              ) : null}
+              {!hasPerm('expenses') && canLoans ? (
+                <button
+                  type="button"
+                  className={`nav ${page === 'loans' ? 'active' : ''}`}
+                  onClick={() => go('loans')}
+                >
+                  <i><HandCoins size={17} /></i>
+                  <span>{T('ঋণ', 'Loans')}</span>
                 </button>
               ) : null}
             </nav>

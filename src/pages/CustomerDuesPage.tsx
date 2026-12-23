@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { Modal, PageHead, StatCard } from '../components/ui';
 import type { CustomerDue } from '../types';
 import { calcSupplierDue, dateFmt, money, num, productAvgCost, productStock, today } from '../utils';
 
@@ -16,6 +16,7 @@ export function CustomerDuesPage() {
     sales,
     returns,
     expenses,
+    loans,
     settings,
     isOwner,
     hasPerm,
@@ -58,9 +59,10 @@ export function CustomerDuesPage() {
     (a, s) => a + calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns),
     0
   );
+  const remainingLoans = loans.reduce((a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)), 0);
   const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
   const initialCapital = num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses;
+  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses + remainingLoans;
   const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
   const activeCount = customerDues.filter((d) => num(d.totalAmount) - num(d.paidAmount) > 0).length;
 
@@ -207,6 +209,127 @@ export function CustomerDuesPage() {
         <StatCard label={T('মোট বর্তমান সম্পদ', 'Total current assets')} value={money(totalAssets)} note={T('ক্যাশ + বাকি + স্টক', 'Cash + dues + stock')} />
       </div>
 
+      <div className="panel">
+        <h3>{T('কাস্টমার বাকি তালিকা', 'Customer due list')}</h3>
+        {customerDues.length === 0 ? (
+          <div className="empty" style={{ padding: '24px 0', textAlign: 'center' }}>
+            {T('এখনো কোনো বাকি হিসাব নেই', 'No customer dues yet')}
+          </div>
+        ) : (
+          <div className="flex flex-col divide-y divide-[#650b2c]/12">
+            {customerDues.map((d) => {
+              const rem = Math.max(0, num(d.totalAmount) - num(d.paidAmount));
+              const settled = rem <= 0;
+              const isCollectingRow = collecting?.id === d.id;
+              return (
+                <div key={d.id} className="py-3 first:pt-1 last:pb-1">
+                  {/* Line 1: Date + Name + Remaining due */}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                      <span className="text-[12px] text-[#7a5865] whitespace-nowrap">
+                        {dateFmt(d.date, lang)}
+                      </span>
+                      <b className="text-[15px] text-[#3a071b] break-words">
+                        {d.customer}
+                      </b>
+                    </div>
+                    <b
+                      className={`text-[15px] whitespace-nowrap shrink-0 ${
+                        settled ? 'text-[#2e7d32]' : 'text-[#b42318]'
+                      }`}
+                    >
+                      {settled ? T('পরিশোধিত', 'Settled') : money(rem)}
+                    </b>
+                  </div>
+
+                  {/* Line 2: Actions (or inline Collect input) + Paid amount */}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    {isCollectingRow ? (
+                      <form
+                        onSubmit={(e) => void handleCollect(e)}
+                        className="flex flex-wrap items-center gap-1.5"
+                      >
+                        <input
+                          className="field"
+                          type="number"
+                          min="0.01"
+                          max={rem}
+                          step="0.01"
+                          required
+                          autoFocus
+                          placeholder={T('কত টাকা আদায়?', 'Amount?')}
+                          value={collectAmt}
+                          onChange={(e) => setCollectAmt(e.target.value)}
+                          style={{ width: 112, minHeight: 30, padding: '3px 8px', fontSize: 13 }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn"
+                          style={{ minHeight: 30, padding: '3px 11px', fontSize: 12 }}
+                        >
+                          {T('ওকে', 'OK')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ minHeight: 30, padding: '3px 9px', fontSize: 12 }}
+                          onClick={() => {
+                            setCollecting(null);
+                            setCollectAmt('');
+                          }}
+                        >
+                          {T('বাতিল', 'Cancel')}
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!settled && hasPerm('sales') ? (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ minHeight: 28, padding: '2px 10px', fontSize: 12 }}
+                            onClick={() => {
+                              setCollecting(d);
+                              setCollectAmt('');
+                            }}
+                          >
+                            {T('আদায়', 'Collect')}
+                          </button>
+                        ) : null}
+                        {hasPerm('sales') ? (
+                          <button
+                            type="button"
+                            className="btn secondary"
+                            style={{ minHeight: 28, padding: '2px 10px', fontSize: 12 }}
+                            onClick={() => openEdit(d)}
+                          >
+                            {T('এডিট', 'Edit')}
+                          </button>
+                        ) : null}
+                        {isOwner ? (
+                          <button
+                            type="button"
+                            className="btn danger"
+                            style={{ minHeight: 28, padding: '2px 10px', fontSize: 12 }}
+                            onClick={() => void handleDelete(d)}
+                          >
+                            {T('ডিলিট', 'Delete')}
+                          </button>
+                        ) : null}
+                      </div>
+                    )}
+
+                    <span className="text-[12px] text-[#6d4e5a] whitespace-nowrap">
+                      {T('পরিশোধ:', 'Paid:')} <b className="text-[#3a071b]">{money(d.paidAmount)}</b>
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       <div className="grid-2">
         <div className="panel">
           <h3>{T('ব্যবসার ব্যালেন্স সারাংশ', 'Balance summary')}</h3>
@@ -214,93 +337,20 @@ export function CustomerDuesPage() {
           <div className="summary-row"><span>{T('কাস্টমারের কাছে পাওনা', 'Customer receivables')}</span><b>{money(totalCustomerDue)}</b></div>
           <div className="summary-row"><span>{T('অবিক্রিত স্টকের মূল্য', 'Unsold stock value')}</span><b>{money(totalStockVal)}</b></div>
           <div className="summary-row"><span>{T('সাপ্লায়ারকে দেয় (বকেয়া)', 'Supplier payables')}</span><b>{money(totalSupplierDue)}</b></div>
+          <div className="summary-row"><span>{T('বাকি ঋণ (লোন)', 'Active loans')}</span><b>{money(remainingLoans)}</b></div>
           <div className="summary-row"><span>{T('মোট আদায়কৃত বাকি', 'Total collected dues')}</span><b>{money(totalCollected)}</b></div>
-          <div className="summary-row"><b>{T('মোট নিট সম্পদ', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue)}</b></div>
+          <div className="summary-row"><b>{T('মোট নিট সম্পদ', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoans)}</b></div>
         </div>
 
         <div className="panel">
           <h3>{T('বাকি ও আদায় নোট', 'Notes')}</h3>
           <p className="muted" style={{ marginTop: 0, lineHeight: 1.6 }}>
             {T(
-              'কোনো কাস্টমার টাকা পরিশোধ করলে নিচের "আদায়" বাটনে ক্লিক করে পরিমাণ লিখুন। এতে কাস্টমার বাকি কমে যাবে এবং হাতের ক্যাশ সাথে সাথেই আপডেট হয়ে যাবে।',
-              'Click "Collect" on any customer row when they pay. Their remaining balance decreases and your live cash balance updates automatically.'
+              'কোনো কাস্টমার টাকা পরিশোধ করলে উপরের "আদায়" বাটনে ক্লিক করে পরিমাণ লিখুন। এতে কাস্টমার বাকি কমে যাবে এবং হাতের ক্যাশ সাথে সাথেই আপডেট হয়ে যাবে।',
+              'Click "Collect" on any customer row above when they pay. Their remaining balance decreases and your live cash balance updates automatically.'
             )}
           </p>
         </div>
-      </div>
-
-      <div className="panel">
-        <h3>{T('কাস্টমার বাকি তালিকা', 'Customer due list')}</h3>
-        <DataTable
-          headers={[
-            T('কাস্টমার', 'Customer'),
-            T('তারিখ', 'Date'),
-            T('মোট বাকি', 'Total'),
-            T('পরিশোধ', 'Paid'),
-            T('বর্তমান বাকি', 'Remaining'),
-            T('অবস্থা', 'Status'),
-            T('নোট', 'Note'),
-            T('অ্যাকশন', 'Actions'),
-          ]}
-          isEmpty={customerDues.length === 0}
-          emptyText={T('এখনো কোনো বাকি হিসাব নেই', 'No customer dues yet')}
-        >
-          {customerDues.map((d) => {
-            const rem = Math.max(0, num(d.totalAmount) - num(d.paidAmount));
-            const settled = rem <= 0;
-            return (
-              <tr key={d.id}>
-                <td>
-                  <b>{d.customer}</b>
-                  {d.phone ? <div className="mini muted">{d.phone}</div> : null}
-                </td>
-                <td>{dateFmt(d.date, lang)}</td>
-                <td>{money(d.totalAmount)}</td>
-                <td>{money(d.paidAmount)}</td>
-                <td><b className={settled ? '' : 'danger-text'}>{money(rem)}</b></td>
-                <td>{settled ? T('পরিশোধিত', 'Settled') : T('বাকি', 'Due')}</td>
-                <td>{d.note || '—'}</td>
-                <td>
-                  <div className="row-actions">
-                    {!settled && hasPerm('sales') ? (
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => {
-                          setCollecting(d);
-                          setCollectAmt(String(rem));
-                        }}
-                      >
-                        {T('আদায়', 'Collect')}
-                      </button>
-                    ) : null}
-                    {hasPerm('sales') ? (
-                      <button
-                        type="button"
-                        className="btn secondary"
-                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => openEdit(d)}
-                      >
-                        {T('এডিট', 'Edit')}
-                      </button>
-                    ) : null}
-                    {isOwner ? (
-                      <button
-                        type="button"
-                        className="btn danger"
-                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                        onClick={() => void handleDelete(d)}
-                      >
-                        {T('ডিলিট', 'Delete')}
-                      </button>
-                    ) : null}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </DataTable>
       </div>
 
       {showAdd ? (
@@ -372,37 +422,6 @@ export function CustomerDuesPage() {
             <div className="quick-actions" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
               <button type="button" className="btn secondary" onClick={() => setShowAdd(false)}>{T('বাতিল', 'Cancel')}</button>
               <button type="submit" className="btn">{T('সংরক্ষণ', 'Save')}</button>
-            </div>
-          </form>
-        </Modal>
-      ) : null}
-
-      {collecting ? (
-        <Modal
-          title={T(`বাকি আদায় — ${collecting.customer}`, `Collect payment — ${collecting.customer}`)}
-          onClose={() => setCollecting(null)}
-          maxWidth={420}
-        >
-          <form onSubmit={(e) => void handleCollect(e)}>
-            <p className="muted" style={{ marginTop: 0 }}>
-              {T('বর্তমান বাকি:', 'Remaining due:')}{' '}
-              <b>{money(Math.max(0, num(collecting.totalAmount) - num(collecting.paidAmount)))}</b>
-            </p>
-            <div className="field-wrap">
-              <label>{T('আদায়ের পরিমাণ (৳) *', 'Amount received (৳) *')}</label>
-              <input
-                className="field"
-                type="number"
-                min="0.01"
-                step="0.01"
-                required
-                value={collectAmt}
-                onChange={(e) => setCollectAmt(e.target.value)}
-              />
-            </div>
-            <div className="quick-actions" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
-              <button type="button" className="btn secondary" onClick={() => setCollecting(null)}>{T('বাতিল', 'Cancel')}</button>
-              <button type="submit" className="btn">{T('আদায় নিশ্চিত করুন', 'Confirm payment')}</button>
             </div>
           </form>
         </Modal>

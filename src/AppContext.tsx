@@ -34,6 +34,7 @@ import {
   type CustomerDue,
   type Expense,
   type Lang,
+  type Loan,
   type ModuleKey,
   type Product,
   type ProductVariant,
@@ -79,6 +80,7 @@ interface AppContextValue {
   expenses: Expense[];
   movements: StockMovement[];
   customerDues: CustomerDue[];
+  loans: Loan[];
   auditLogs: AuditLog[];
   usersList: UserProfile[];
   settings: BusinessSettings;
@@ -173,6 +175,17 @@ interface AppContextValue {
   }) => Promise<void>;
   collectCustomerDue: (due: CustomerDue, amount: number) => Promise<void>;
   deleteCustomerDue: (id: string) => Promise<void>;
+  saveLoan: (input: {
+    id?: string;
+    lender: string;
+    phone: string;
+    date: string;
+    totalAmount: number;
+    paidAmount: number;
+    note: string;
+  }) => Promise<void>;
+  repayLoan: (loan: Loan, amount: number) => Promise<void>;
+  deleteLoan: (id: string) => Promise<void>;
   saveInitialCapital: (amount: number) => Promise<void>;
   importJuneSummary: () => Promise<{ capitalSaved: boolean }>;
   restoreBackup: (json: Record<string, unknown>) => Promise<void>;
@@ -236,6 +249,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [customerDues, setCustomerDues] = useState<CustomerDue[]>([]);
+  const [loans, setLoans] = useState<Loan[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [rawUsers, setRawUsers] = useState<UserProfile[]>([]);
   const [rawInvites, setRawInvites] = useState<UserProfile[]>([]);
@@ -590,6 +604,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const canExpenses = hasPerm('expenses') || hasPerm('dashboard') || hasPerm('reports');
   const canMovements = hasPerm('products') || hasPerm('purchases') || hasPerm('sales') || hasPerm('returns') || hasPerm('reports');
   const canCustomerDues = hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
+  const canLoans = hasPerm('purchases') || hasPerm('expenses') || hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
   const canAudit = isOwner || hasPerm('settings');
 
   // Operational collection listeners
@@ -873,6 +888,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (snap) => {
         setCustomerDues(
           snap.docs
+            .filter((d) => d.id !== 'due_ilmaya_settled')
             .map((d) => {
               const x = d.data();
               return {
@@ -898,6 +914,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, 'customerDues')
     );
   }, [authReady, firebaseUser, canCustomerDues]);
+
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !canLoans) {
+      setLoans([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, 'loans'), limit(300)),
+      (snap) => {
+        setLoans(
+          snap.docs
+            .map((d) => {
+              const x = d.data();
+              return {
+                id: d.id,
+                lender: String(x.lender || ''),
+                phone: String(x.phone || ''),
+                date: String(x.date || ''),
+                totalAmount: num(x.totalAmount),
+                paidAmount: num(x.paidAmount),
+                note: String(x.note || ''),
+                status: x.status === 'settled' ? ('settled' as const) : ('active' as const),
+                createdBy: String(x.createdBy || ''),
+              };
+            })
+            .sort((a, b) => {
+              const aRem = a.totalAmount - a.paidAmount;
+              const bRem = b.totalAmount - b.paidAmount;
+              if ((aRem > 0) !== (bRem > 0)) return aRem > 0 ? -1 : 1;
+              return bRem - aRem;
+            })
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'loans')
+    );
+  }, [authReady, firebaseUser, canLoans]);
 
   useEffect(() => {
     if (!authReady || !firebaseUser || allowedModules.length === 0) return;
@@ -2269,7 +2321,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       { id: 'due_amma', customer: 'আম্মা', totalAmount: 6000, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
       { id: 'due_shashuri', customer: 'শাশুড়ী (ঝিগলি)', totalAmount: 1200, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
       { id: 'due_munna', customer: 'মুন্না', totalAmount: 1900, paidAmount: 0, note: 'জুন সামারি বাকি', status: 'due' },
-      { id: 'due_ilmaya_settled', customer: 'ইলমায়া (পরিশোধিত)', totalAmount: 1500, paidAmount: 1500, note: 'টাকা পরিশোধ, বাকি ০', status: 'settled' },
     ];
     for (const d of dueDefs) {
       batch.set(doc(db, 'customerDues', d.id), {
@@ -2316,6 +2367,78 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return { capitalSaved };
   };
 
+  const saveLoan: AppContextValue['saveLoan'] = async (input) => {
+    const uid = requireUid();
+    const lender = input.lender.trim();
+    if (!lender) throw new Error(T('পাওনাদারের নাম দিন', 'Lender name is required'));
+    const totalAmount = num(input.totalAmount);
+    const paidAmount = Math.min(totalAmount, num(input.paidAmount));
+    const status: 'active' | 'settled' = paidAmount >= totalAmount ? 'settled' : 'active';
+    const id = input.id || makeId('loan');
+    try {
+      if (input.id) {
+        await updateDoc(doc(db, 'loans', id), {
+          lender: lender.slice(0, 160),
+          phone: input.phone.trim().slice(0, 60),
+          date: (input.date || today()).slice(0, 20),
+          totalAmount,
+          paidAmount,
+          note: input.note.trim().slice(0, 300),
+          status,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(doc(db, 'loans', id), {
+          lender: lender.slice(0, 160),
+          phone: input.phone.trim().slice(0, 60),
+          date: (input.date || today()).slice(0, 20),
+          totalAmount,
+          paidAmount,
+          note: input.note.trim().slice(0, 300),
+          status,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await logAudit(input.id ? 'Update loan' : 'Add loan', lender, `৳${totalAmount - paidAmount} remaining`);
+    } catch (err) {
+      handleFirestoreError(err, input.id ? OperationType.UPDATE : OperationType.CREATE, `loans/${id}`);
+    }
+  };
+
+  const repayLoan: AppContextValue['repayLoan'] = async (loan, amount) => {
+    requireUid();
+    const pay = num(amount);
+    const remaining = Math.max(0, num(loan.totalAmount) - num(loan.paidAmount));
+    if (pay <= 0) throw new Error(T('সঠিক পরিমাণ লিখুন', 'Enter a valid amount'));
+    if (pay > remaining + 0.01) {
+      throw new Error(T('বাকি ঋণের চেয়ে বেশি টাকা পরিশোধ করা যাবে না', 'Repayment cannot exceed remaining balance'));
+    }
+    const nextPaid = Math.min(num(loan.totalAmount), Number((num(loan.paidAmount) + pay).toFixed(2)));
+    const status: 'active' | 'settled' = nextPaid >= num(loan.totalAmount) ? 'settled' : 'active';
+    try {
+      await updateDoc(doc(db, 'loans', loan.id), {
+        paidAmount: nextPaid,
+        status,
+        updatedAt: serverTimestamp(),
+      });
+      await logAudit('Repay loan', loan.lender, `Repaid ৳${pay}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `loans/${loan.id}`);
+    }
+  };
+
+  const deleteLoan: AppContextValue['deleteLoan'] = async (id) => {
+    if (!isOwner) throw new Error(T('শুধু Owner ঋণের রেকর্ড ডিলিট করতে পারবেন', 'Only Owner can delete loan records'));
+    try {
+      await deleteDoc(doc(db, 'loans', id));
+      await logAudit('Delete loan', id);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `loans/${id}`);
+    }
+  };
+
   const exportSnapshot = useCallback(
     () => ({
       products,
@@ -2327,9 +2450,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       expenses,
       movements,
       customerDues,
+      loans,
       settings,
     }),
-    [products, suppliers, purchases, supplierPayments, sales, returns, expenses, movements, customerDues, settings]
+    [products, suppliers, purchases, supplierPayments, sales, returns, expenses, movements, customerDues, loans, settings]
   );
 
   const restoreBackup: AppContextValue['restoreBackup'] = async (data) => {
@@ -2343,6 +2467,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const rets = Array.isArray(data.returns) ? (data.returns as ReturnRecord[]) : [];
     const exps = Array.isArray(data.expenses) ? (data.expenses as Expense[]) : [];
     const dues = Array.isArray(data.customerDues) ? (data.customerDues as CustomerDue[]) : [];
+    const lns = Array.isArray(data.loans) ? (data.loans as Loan[]) : [];
 
     const batch = writeBatch(db);
     prods.slice(0, 100).forEach((p) => {
@@ -2482,13 +2607,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: serverTimestamp(),
       });
     });
+    lns.slice(0, 100).forEach((l) => {
+      const totalAmt = num(l.totalAmount);
+      const paidAmt = Math.min(totalAmt, num(l.paidAmount));
+      batch.set(doc(db, 'loans', l.id || makeId('loan')), {
+        lender: String(l.lender || 'Lender').slice(0, 160),
+        phone: String(l.phone || '').slice(0, 60),
+        date: String(l.date || today()).slice(0, 20),
+        totalAmount: totalAmt,
+        paidAmount: paidAmt,
+        note: String(l.note || '').slice(0, 300),
+        status: paidAmt >= totalAmt ? 'settled' : 'active',
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
     await batch.commit();
     await logAudit('Restore backup', `${prods.length} products`);
   };
 
   const resetAllData: AppContextValue['resetAllData'] = async () => {
     if (!isOwner) throw new Error(T('শুধু Owner ডেটা রিসেট করতে পারবেন', 'Only Owner can reset data'));
-    const cols = ['products', 'catalogProducts', 'suppliers', 'purchases', 'supplierPayments', 'sales', 'returns', 'expenses', 'movements', 'customerDues'];
+    const cols = ['products', 'catalogProducts', 'suppliers', 'purchases', 'supplierPayments', 'sales', 'returns', 'expenses', 'movements', 'customerDues', 'loans'];
     const batch = writeBatch(db);
     for (const c of cols) {
       const snap = await getDocs(query(collection(db, c), limit(300)));
@@ -2523,6 +2664,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         expenses,
         movements,
         customerDues,
+        loans,
         auditLogs,
         usersList,
         settings,
@@ -2544,6 +2686,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         saveCustomerDue,
         collectCustomerDue,
         deleteCustomerDue,
+        saveLoan,
+        repayLoan,
+        deleteLoan,
         saveInitialCapital,
         importJuneSummary,
         restoreBackup,

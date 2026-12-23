@@ -252,6 +252,18 @@ export interface CustomerDue {
   createdBy?: string;
 }
 
+export interface Loan {
+  id: string;
+  lender: string;
+  phone: string;
+  date: string;
+  totalAmount: number;
+  paidAmount: number;
+  note: string;
+  status: 'active' | 'settled';
+  createdBy?: string;
+}
+
 export interface BusinessSettings {
   business: string;
   currency: string;

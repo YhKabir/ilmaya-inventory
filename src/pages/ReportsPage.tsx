@@ -4,7 +4,7 @@ import { DataTable, PageHead, StatCard } from '../components/ui';
 import { calcSupplierDue, exportCSV, money, num, productAvgCost, productStock } from '../utils';
 
 export function ReportsPage() {
-  const { T, products, suppliers, purchases, supplierPayments, sales, returns, expenses, customerDues, settings } = useApp();
+  const { T, products, suppliers, purchases, supplierPayments, sales, returns, expenses, customerDues, loans, settings } = useApp();
 
   const totalPurchases = purchases.reduce((a, x) => a + num(x.total), 0);
   const netSales =
@@ -24,10 +24,14 @@ export function ReportsPage() {
     (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
     0
   );
+  const remainingLoans = loans.reduce(
+    (a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)),
+    0
+  );
   const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
   const initialCapital =
     num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExp;
+  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExp + remainingLoans;
   const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
 
   const stockRows: Array<{ name: string; variant: string; stock: number; avg: number; value: number }> = [];
@@ -86,6 +90,21 @@ export function ReportsPage() {
       ]),
     ]);
 
+  const handleExportLoans = () =>
+    exportCSV('ilmaya-loans.csv', [
+      ['Lender', 'Phone', 'Date', 'Total', 'Repaid', 'Remaining', 'Status', 'Note'],
+      ...loans.map((l) => [
+        l.lender,
+        l.phone,
+        l.date,
+        l.totalAmount,
+        l.paidAmount,
+        Math.max(0, num(l.totalAmount) - num(l.paidAmount)),
+        l.status,
+        l.note,
+      ]),
+    ]);
+
   return (
     <div>
       <PageHead
@@ -114,7 +133,9 @@ export function ReportsPage() {
           <div className="summary-row"><span>{T('কাস্টমার বাকি', 'Customer due')}</span><b>{money(totalCustomerDue)}</b></div>
           <div className="summary-row"><span>{T('স্টকের ক্রয়মূল্য', 'Stock value')}</span><b>{money(totalStockVal)}</b></div>
           <div className="summary-row"><span>{T('সাপ্লায়ার বকেয়া', 'Supplier due')}</span><b>{money(totalSupplierDue)}</b></div>
+          <div className="summary-row"><span>{T('বাকি ঋণ (লোন)', 'Active loans')}</span><b>{money(remainingLoans)}</b></div>
           <div className="summary-row"><b>{T('মোট বর্তমান সম্পদ', 'Total current assets')}</b><b>{money(totalAssets)}</b></div>
+          <div className="summary-row"><b>{T('নিট সম্পদ (দায় বাদে)', 'Net business equity')}</b><b>{money(totalAssets - totalSupplierDue - remainingLoans)}</b></div>
         </div>
 
         <div className="panel">
@@ -124,6 +145,7 @@ export function ReportsPage() {
             <button type="button" className="btn secondary" onClick={handleExportStock}>{T('স্টক CSV', 'Stock CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportSuppliers}>{T('সাপ্লায়ার CSV', 'Supplier CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportDues}>{T('বাকি কাস্টমার CSV', 'Customer Dues CSV')}</button>
+            <button type="button" className="btn secondary" onClick={handleExportLoans}>{T('ঋণ CSV', 'Loans CSV')}</button>
           </div>
         </div>
       </div>

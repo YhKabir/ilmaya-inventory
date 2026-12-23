@@ -9,7 +9,7 @@ export function DashboardPage({
   onOpenPurchase,
   onOpenSale,
 }: {
-  onGo: (page: ModuleKey | 'dues') => void;
+  onGo: (page: ModuleKey | 'dues' | 'loans') => void;
   onOpenPurchase: () => void;
   onOpenSale: () => void;
 }) {
@@ -24,6 +24,7 @@ export function DashboardPage({
     returns,
     expenses,
     customerDues,
+    loans,
     settings,
     isOwner,
     importJuneSummary,
@@ -43,6 +44,24 @@ export function DashboardPage({
   const gross = netSales - cogs;
   const totalExpenses = expenses.reduce((a, x) => a + num(x.amount), 0);
   const totalStockUnits = products.reduce((a, p) => a + productStock(p), 0);
+  const totalPurchasedQty = Math.max(
+    0,
+    purchases.reduce(
+      (a, p) => a + (Array.isArray(p.lines) ? p.lines.reduce((s, l) => s + num(l.qty), 0) : 0),
+      0
+    ) - returns.filter((r) => r.type === 'purchase').reduce((a, r) => a + num(r.qty), 0)
+  );
+  const totalSoldQty = Math.max(
+    0,
+    sales.reduce(
+      (a, s) =>
+        a +
+        (Array.isArray(s.lines) && s.lines.length
+          ? s.lines.reduce((sum, l) => sum + num(l.qty), 0)
+          : num(s.qty)),
+      0
+    ) - returns.filter((r) => r.type === 'sale').reduce((a, r) => a + num(r.qty), 0)
+  );
   const totalStockVal = products.reduce((a, p) => a + productStock(p) * productAvgCost(p), 0);
   const totalSupplierDue = suppliers.reduce(
     (a, s) => a + calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns),
@@ -52,9 +71,13 @@ export function DashboardPage({
     (a, d) => a + Math.max(0, num(d.totalAmount) - num(d.paidAmount)),
     0
   );
+  const remainingLoans = loans.reduce(
+    (a, l) => a + Math.max(0, num(l.totalAmount) - num(l.paidAmount)),
+    0
+  );
   const initialCapital =
     num(settings.initialCapital) || (suppliers.some((s) => s.id === 'sup_shafiq_cloth') ? 8150 : 0);
-  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses;
+  const cashInHand = initialCapital + netSales - totalPurchases + totalSupplierDue - totalCustomerDue - totalExpenses + remainingLoans;
   const totalAssets = cashInHand + totalCustomerDue + totalStockVal;
   const canImportJune =
     (isOwner || (hasPerm('products') && hasPerm('purchases') && hasPerm('sales'))) &&
@@ -153,6 +176,26 @@ export function DashboardPage({
           </div>
         </div>
       ) : null}
+
+      <div className="panel" style={{ padding: '14px 16px' }}>
+        <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>
+          {T('পণ্য পিস হিসাব (শুরু থেকে এখন পর্যন্ত)', 'Piece summary (all time)')}
+        </h3>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('মোট আনা', 'Brought in')}</div>
+            <div className="mt-0.5 text-[17px] font-bold text-[#3a071b]">{totalPurchasedQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('মোট সেল', 'Sold')}</div>
+            <div className="mt-0.5 text-[17px] font-bold text-[#650b2c]">{totalSoldQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#d8b66a]/60 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('বাকি আছে', 'Remaining')}</div>
+            <div className="mt-0.5 text-[17px] font-bold text-[#2e7d32]">{totalStockUnits} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
+          </div>
+        </div>
+      </div>
 
       <div className="stats">
         <StatCard label={T('মোট ক্রয়', 'Total purchases')} value={money(totalPurchases)} note={T('সকল ক্রয় ইনভয়েস', 'All purchase invoices')} />
