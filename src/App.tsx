@@ -65,6 +65,7 @@ function Shell() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [quickPurchase, setQuickPurchase] = useState(false);
   const [quickSale, setQuickSale] = useState(false);
+  const [quickSaleVariantId, setQuickSaleVariantId] = useState<string | undefined>(undefined);
   const [returnSaleId, setReturnSaleId] = useState('');
 
   const isStaff = Boolean(firebaseUser && allowedModules.length > 0);
@@ -136,7 +137,10 @@ function Shell() {
           <DashboardPage
             onGo={go}
             onOpenPurchase={() => setQuickPurchase(true)}
-            onOpenSale={() => setQuickSale(true)}
+            onOpenSale={() => {
+              setQuickSaleVariantId(undefined);
+              setQuickSale(true);
+            }}
           />
         );
       case 'dues':
@@ -144,7 +148,14 @@ function Shell() {
       case 'loans':
         return <LoansPage />;
       case 'products':
-        return <ProductsPage onOpenSale={() => setQuickSale(true)} />;
+        return (
+          <ProductsPage
+            onOpenSale={(variantId) => {
+              setQuickSaleVariantId(variantId);
+              setQuickSale(true);
+            }}
+          />
+        );
       case 'purchases':
         return <PurchasesPage />;
       case 'suppliers':
@@ -295,7 +306,15 @@ function Shell() {
       </main>
 
       {quickPurchase ? <PurchaseModal onClose={() => setQuickPurchase(false)} /> : null}
-      {quickSale ? <SaleModal onClose={() => setQuickSale(false)} /> : null}
+      {quickSale ? (
+        <SaleModal
+          initialVariantId={quickSaleVariantId}
+          onClose={() => {
+            setQuickSale(false);
+            setQuickSaleVariantId(undefined);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

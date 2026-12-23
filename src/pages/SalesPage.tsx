@@ -15,7 +15,7 @@ interface DraftSaleItem {
   discount: number;
 }
 
-export function SaleModal({ onClose }: { onClose: () => void }) {
+export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; initialVariantId?: string }) {
   const { T, products, createSale, toast } = useApp();
 
   const opts: Array<{ value: string; label: string }> = [];
@@ -31,16 +31,29 @@ export function SaleModal({ onClose }: { onClose: () => void }) {
       }
     });
 
+  const initialVid = initialVariantId && findVariantRef(products, initialVariantId)
+    ? initialVariantId
+    : opts[0]?.value || '';
+  const initialRef = initialVariantId ? findVariantRef(products, initialVariantId) : null;
+  const initialCost = initialRef
+    ? initialRef.variant
+      ? num(initialRef.variant.avgCost)
+      : num(initialRef.product.avgCost)
+    : 0;
+  const initialAvail = initialRef
+    ? Math.max(0, initialRef.variant ? num(initialRef.variant.stock) : num(initialRef.product.stock))
+    : 0;
+
   const [date, setDate] = useState(today());
   const [customer, setCustomer] = useState('');
   const [items, setItems] = useState<DraftSaleItem[]>([]);
   const [overallDiscount, setOverallDiscount] = useState(0);
   const [showDiscBox, setShowDiscBox] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(Boolean(initialRef));
 
-  const [pickerVid, setPickerVid] = useState(opts[0]?.value || '');
-  const [pickerQty, setPickerQty] = useState(1);
-  const [pickerPrice, setPickerPrice] = useState(0);
+  const [pickerVid, setPickerVid] = useState(initialVid);
+  const [pickerQty, setPickerQty] = useState(initialRef ? (initialAvail > 0 ? 1 : 0) : 1);
+  const [pickerPrice, setPickerPrice] = useState(initialRef ? Math.round(initialCost * 1.25) : 0);
   const [pickerDisc, setPickerDisc] = useState(0);
   const [saving, setSaving] = useState(false);
 

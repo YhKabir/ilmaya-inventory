@@ -5,12 +5,11 @@ import { Modal, PageHead } from '../components/ui';
 import type { Product, ProductVariant } from '../types';
 import { compressImageToDataUrl, makeId, money, num, productAvgCost, productMinStock, productStock, sellingPriceForProduct } from '../utils';
 
-export function ProductsPage({ onOpenSale }: { onOpenSale: () => void }) {
-  const { T, products, isOwner, hasPerm, saveProduct, deleteOrDeactivateProduct, adjustStock, toast } = useApp();
+export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) => void }) {
+  const { T, products, isOwner, hasPerm, saveProduct, deleteOrDeactivateProduct, toast } = useApp();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'low' | 'inactive'>('all');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
-  const [adjusting, setAdjusting] = useState<{ variantId: string; label: string; stock: number } | null>(null);
 
   const visible = products.filter((p) => {
     if (filter === 'inactive' && p.active) return false;
@@ -53,11 +52,15 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: () => void }) {
         action={
           <>
             {hasPerm('sales') ? (
-              <button type="button" className="btn secondary" onClick={onOpenSale}>
+              <button
+                type="button"
+                className="inline-flex items-center justify-center min-h-[46px] px-6 py-2.5 rounded-xl bg-[#650b2c] hover:bg-[#8d1744] active:scale-[0.98] text-white text-[16px] font-bold tracking-wide shadow-[0_6px_18px_rgba(101,11,44,0.28)] ring-2 ring-[#d8b66a]/80 transition cursor-pointer"
+                onClick={() => onOpenSale()}
+              >
                 {T('বিক্রি', 'Sale')}
               </button>
             ) : null}
-            <button type="button" className="btn" onClick={() => setEditing('new')}>
+            <button type="button" className="btn secondary" onClick={() => setEditing('new')}>
               + {T('নতুন পণ্য', 'Add product')}
             </button>
           </>
@@ -91,11 +94,9 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: () => void }) {
             const selling = sellingPriceForProduct(p);
             const img = p.images?.[0] || '';
             const low = stock <= minSt || (p.variants || []).some((v) => num(v.stock) <= num(v.minStock));
-            const adjustTarget = p.variants?.length ? p.variants[0].id : `prod:${p.id}`;
-            const adjustStockNow = p.variants?.length ? num(p.variants[0].stock) : stock;
-            const adjustLabel = p.variants?.length
-              ? `${p.name} · ${p.variants[0].color}/${p.variants[0].size}`
-              : p.name;
+            const sellTarget = p.variants?.length
+              ? p.variants.find((v) => num(v.stock) > 0)?.id || p.variants[0].id
+              : `prod:${p.id}`;
 
             return (
               <article className={`product-card ${p.active ? '' : 'is-inactive'}`} key={p.id}>
@@ -127,14 +128,17 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: () => void }) {
                     <button type="button" className="btn secondary" onClick={() => setEditing(p)}>
                       {T('এডিট', 'Edit')}
                     </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title={T('স্টক সমন্বয়', 'Adjust stock')}
-                      onClick={() => setAdjusting({ variantId: adjustTarget, label: adjustLabel, stock: adjustStockNow })}
-                    >
-                      ±
-                    </button>
+                    {hasPerm('sales') ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!p.active || stock <= 0}
+                        title={stock <= 0 ? T('স্টক নেই', 'Out of stock') : T('এই পণ্যটি বিক্রি করুন', 'Sell this product')}
+                        onClick={() => onOpenSale(sellTarget)}
+                      >
+                        {T('বিক্রি', 'Sell')}
+                      </button>
+                    ) : null}
                     {isOwner ? (
                       <button type="button" className="icon-btn" title={T('মুছুন', 'Delete')} onClick={() => void handleDelete(p)}>
                         <Trash2 size={14} />
@@ -158,18 +162,6 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: () => void }) {
             await saveProduct(payload);
             toast(T('সংরক্ষণ হয়েছে', 'Saved successfully'));
             setEditing(null);
-          }}
-        />
-      ) : null}
-
-      {adjusting ? (
-        <AdjustStockModal
-          target={adjusting}
-          onClose={() => setAdjusting(null)}
-          onSave={async (delta, reason) => {
-            await adjustStock(adjusting.variantId, delta, reason);
-            toast(T('স্টক সমন্বয় হয়েছে', 'Stock adjusted'));
-            setAdjusting(null);
           }}
         />
       ) : null}
@@ -398,75 +390,6 @@ function ProductFormModal({
           </button>
           <button type="submit" className="btn" disabled={saving}>
             {saving ? T('সংরক্ষণ হচ্ছে...', 'Saving...') : T('সংরক্ষণ করুন', 'Save')}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function AdjustStockModal({
-  target,
-  onClose,
-  onSave,
-}: {
-  target: { variantId: string; label: string; stock: number };
-  onClose: () => void;
-  onSave: (delta: number, reason: string) => Promise<void>;
-}) {
-  const { T, toast } = useApp();
-  const [kind, setKind] = useState<'add' | 'remove'>('add');
-  const [qty, setQty] = useState(1);
-  const [reason, setReason] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = Math.floor(num(qty));
-    const delta = kind === 'add' ? q : -q;
-    if (!q || target.stock + delta < 0) {
-      toast(T('সঠিক স্টক পরিমাণ দিন', 'Invalid stock adjustment'));
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSave(delta, reason);
-    } catch (err) {
-      toast((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Modal title={T('স্টক সমন্বয়', 'Stock adjustment')} onClose={onClose} maxWidth={480}>
-      <p>
-        <b>{target.label}</b> · {T('বর্তমান স্টক', 'Current stock')}: {target.stock}
-      </p>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <div className="field-wrap">
-            <label>{T('ধরন', 'Type')}</label>
-            <select className="field" value={kind} onChange={(e) => setKind(e.target.value as 'add' | 'remove')}>
-              <option value="add">{T('স্টক যোগ', 'Add stock')}</option>
-              <option value="remove">{T('স্টক কমানো', 'Remove stock')}</option>
-            </select>
-          </div>
-          <div className="field-wrap">
-            <label>{T('পরিমাণ', 'Quantity')} *</label>
-            <input className="field" type="number" min="1" step="1" value={qty} onChange={(e) => setQty(num(e.target.value))} required />
-          </div>
-          <div className="field-wrap full">
-            <label>{T('কারণ', 'Reason')}</label>
-            <textarea className="field" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </div>
-        </div>
-        <div className="modal-foot">
-          <button type="button" className="btn secondary" onClick={onClose}>
-            {T('বাতিল', 'Cancel')}
-          </button>
-          <button type="submit" className="btn" disabled={saving}>
-            {T('সংরক্ষণ করুন', 'Save')}
           </button>
         </div>
       </form>
