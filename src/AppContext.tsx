@@ -49,7 +49,7 @@ import {
   type SupplierPayment,
   type UserProfile,
 } from './types';
-import { emailDocId, findVariantRef, makeId, num, productAvgCost, productStock, sellingPriceForProduct, today } from './utils';
+import { emailDocId, findVariantRef, makeId, num, productAvgCost, productStock, sellingPriceForProduct, suggestedSellingPrice, today } from './utils';
 
 interface ToastState {
   message: string;
@@ -2256,7 +2256,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      const avgSalePrice = Number((p.saleNet / p.soldQty).toFixed(2));
+      const avgSalePrice = suggestedSellingPrice(p.avgCost);
       const unitCost = Number((p.cogs / p.soldQty).toFixed(2));
       batch.set(doc(db, 'sales', p.saleId), {
         invoice: p.saleInvoice,

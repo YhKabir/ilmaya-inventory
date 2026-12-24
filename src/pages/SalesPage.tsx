@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../AppContext';
 import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
 import type { Sale } from '../types';
-import { dateFmt, findVariantRef, money, num, productStock, today } from '../utils';
+import { dateFmt, findVariantRef, money, num, productStock, suggestedSellingPrice, today } from '../utils';
 
 interface DraftSaleItem {
   key: string;
@@ -53,7 +53,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 
   const [pickerVid, setPickerVid] = useState(initialVid);
   const [pickerQty, setPickerQty] = useState(initialRef ? (initialAvail > 0 ? 1 : 0) : 1);
-  const [pickerPrice, setPickerPrice] = useState(initialRef ? Math.round(initialCost * 1.25) : 0);
+  const [pickerPrice, setPickerPrice] = useState(initialRef ? suggestedSellingPrice(initialCost) : 0);
   const [pickerDisc, setPickerDisc] = useState(0);
   const [saving, setSaving] = useState(false);
 
@@ -70,7 +70,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
     const ref = findVariantRef(products, vid);
     const cost = ref ? (ref.variant ? num(ref.variant.avgCost) : num(ref.product.avgCost)) : 0;
     const avail = ref ? Math.max(0, (ref.variant ? num(ref.variant.stock) : num(ref.product.stock)) - reservedQty(vid)) : 0;
-    setPickerPrice(Math.round(cost * 1.25));
+    setPickerPrice(suggestedSellingPrice(cost));
     setPickerQty(avail > 0 ? 1 : 0);
     setPickerDisc(0);
     setPickerOpen(true);
@@ -81,7 +81,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
     const ref = findVariantRef(products, vid);
     const cost = ref ? (ref.variant ? num(ref.variant.avgCost) : num(ref.product.avgCost)) : 0;
     const avail = ref ? Math.max(0, (ref.variant ? num(ref.variant.stock) : num(ref.product.stock)) - reservedQty(vid)) : 0;
-    setPickerPrice(Math.round(cost * 1.25));
+    setPickerPrice(suggestedSellingPrice(cost));
     setPickerQty(avail > 0 ? 1 : 0);
     setPickerDisc(0);
   };

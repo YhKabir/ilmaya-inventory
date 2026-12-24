@@ -63,8 +63,15 @@ export function productMinStock(p: Pick<Product, 'minStock' | 'variants'>): numb
     : num(p.minStock ?? 2);
 }
 
+export function suggestedSellingPrice(cost: number): number {
+  const raw = num(cost) * 1.25;
+  if (raw <= 0) return 0;
+  const step = raw >= 200 ? 50 : 10;
+  return Math.round(raw / step) * step;
+}
+
 export function sellingPriceForProduct(p: Pick<Product, 'avgCost' | 'variants'>): number {
-  return Math.round(productAvgCost(p) * 1.25);
+  return suggestedSellingPrice(productAvgCost(p));
 }
 
 export function calcSupplierDue(
