@@ -2,7 +2,22 @@ import React from 'react';
 import { useApp } from '../AppContext';
 import { DataTable, PageHead, StatCard } from '../components/ui';
 import type { ModuleKey } from '../types';
-import { calcSupplierDue, dateFmt, money, num, productAvgCost, productMinStock, productStock } from '../utils';
+import {
+  buildMonthlySummaries,
+  calcSupplierDue,
+  CHARITY_CATEGORY,
+  charityTag,
+  dateFmt,
+  money,
+  monthLabel,
+  num,
+  productAvgCost,
+  productMinStock,
+  productStock,
+  today,
+  wholeMoney,
+  type MonthlySummary,
+} from '../utils';
 
 export function DashboardPage({
   onGo,
@@ -32,6 +47,7 @@ export function DashboardPage({
     firebaseUser,
     currentProfile,
     hasPerm,
+    addExpense,
   } = useApp();
 
   const totalPurchases = purchases.reduce((a, x) => a + num(x.total), 0);
@@ -93,6 +109,50 @@ export function DashboardPage({
     (isOwner || (hasPerm('products') && hasPerm('purchases') && hasPerm('sales'))) &&
     !suppliers.some((s) => s.id === 'sup_shafiq_cloth');
   const [importing, setImporting] = React.useState(false);
+  const [donatingMonth, setDonatingMonth] = React.useState<string | null>(null);
+
+  const isAdminOrManager = isOwner || currentProfile?.role === 'Manager';
+  const monthlySummaries = buildMonthlySummaries({ purchases, sales, returns, expenses });
+  const pendingCharity = isAdminOrManager
+    ? monthlySummaries.filter((m) => m.charityTarget > 0 && !m.charityDone)
+    : [];
+  const [selectedMonth, setSelectedMonth] = React.useState<string>('');
+  const activeMonth =
+    monthlySummaries.find((m) => m.month === selectedMonth) || monthlySummaries[0] || null;
+
+  const handleMarkCharityPaid = async (row: MonthlySummary) => {
+    const label = monthLabel(row.month, lang);
+    const amt = row.charityRemaining;
+    if (
+      !window.confirm(
+        T(
+          `${label} মাসের লাভের ১০% দান হিসেবে ${wholeMoney(amt)} খরচের খাতায় যোগ করবেন?`,
+          `Record ${wholeMoney(amt)} as 10% charity expense for ${label}?`
+        )
+      )
+    ) {
+      return;
+    }
+    setDonatingMonth(row.month);
+    try {
+      await addExpense({
+        date: today(),
+        category: CHARITY_CATEGORY,
+        amount: amt,
+        note: `${label} মাসের লাভের ১০% দান ${charityTag(row.month)}`,
+      });
+      toast(
+        T(
+          `${label}-এর দান (${wholeMoney(amt)}) খরচের খাতায় যুক্ত হয়েছে`,
+          `Charity (${wholeMoney(amt)}) added to expenses for ${label}`
+        )
+      );
+    } catch (err) {
+      toast((err as Error).message);
+    } finally {
+      setDonatingMonth(null);
+    }
+  };
 
   const handleImportJune = async () => {
     if (!window.confirm(T('জুন মাসের কনফার্ম করা পুরো হিসাব (৩ সাপ্লায়ার, ৪ চালান, ৫ পিস স্টক, ৪ কাস্টমার বাকি ৳১০,৯০০ ও পুঁজি ৳৮,১৫০) যোগ করবেন?', 'Import the verified June summary?'))) return;
@@ -144,6 +204,44 @@ export function DashboardPage({
         title={`Welcome to ILMAYA! ${displayName}`.trim()}
         sub={T('আপনার ব্যবসার সার্বিক অবস্থা', 'Your business overview')}
       />
+
+      {pendingCharity.length > 0 ? (
+        <div className="mb-3 flex flex-col gap-2">
+          {pendingCharity.map((row) => (
+            <div
+              key={row.month}
+              className="rounded-xl border border-[#d8b66a] bg-[#f5e8c9]/65 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
+            >
+              <div className="text-[13.5px] leading-snug text-[#30232a]">
+                <b className="text-[#650b2c]">{monthLabel(row.month, lang)}</b>
+                {' — '}
+                {T('লাভের', 'profit')}{' '}
+                <b>{money(row.profitBeforeCharity)}</b>{' '}
+                {T('এর ১০% দান:', '→ 10% charity:')}{' '}
+                <b className="text-[#650b2c] text-[15px]">{wholeMoney(row.charityRemaining)}</b>
+                {row.charityPaid > 0 ? (
+                  <span className="ml-1.5 text-[12px] text-[#52794b]">
+                    ({T(`আগে দেওয়া: ${wholeMoney(row.charityPaid)}`, `paid: ${wholeMoney(row.charityPaid)}`)})
+                  </span>
+                ) : null}
+              </div>
+              {isOwner || hasPerm('expenses') ? (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={donatingMonth === row.month}
+                  style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+                  onClick={() => void handleMarkCharityPaid(row)}
+                >
+                  {donatingMonth === row.month
+                    ? T('যুক্ত হচ্ছে...', 'Saving...')
+                    : T('দান সম্পন্ন', 'Mark donated')}
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <div className="dashboard-quick-actions">
         <button
@@ -206,6 +304,75 @@ export function DashboardPage({
           </div>
         </div>
       </div>
+
+      {activeMonth ? (
+        <div className="panel" style={{ padding: '14px 16px' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <h3 style={{ margin: 0, fontSize: 14 }}>
+              {T('মাসিক হিসাব ও ১০% দান', 'Monthly summary & 10% charity')}
+            </h3>
+            <div className="flex items-center gap-2">
+              <select
+                className="field"
+                value={activeMonth.month}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                style={{ minHeight: 32, padding: '3px 8px', fontSize: 12.5, width: 'auto' }}
+              >
+                {monthlySummaries.map((m) => (
+                  <option key={m.month} value={m.month}>
+                    {monthLabel(m.month, lang)}
+                  </option>
+                ))}
+              </select>
+              {hasPerm('reports') ? (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  style={{ minHeight: 32, padding: '3px 10px', fontSize: 12 }}
+                  onClick={() => onGo('reports')}
+                >
+                  {T('সব মাস', 'All months')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+            <div className="rounded-xl bg-[#fff8f0] border border-[#eadfe0] px-2 py-2">
+              <div className="text-[11px] text-[#897b7e]">{T('মাল কিনা', 'Purchases')}</div>
+              <div className="mt-0.5 text-[14px] font-bold text-[#30232a]">{money(activeMonth.purchases)}</div>
+              <div className="text-[11px] text-[#897b7e]">{activeMonth.purchasedQty} {T('পিস', 'pcs')}</div>
+            </div>
+            <div className="rounded-xl bg-[#fff8f0] border border-[#eadfe0] px-2 py-2">
+              <div className="text-[11px] text-[#897b7e]">{T('মোট সেল', 'Net sales')}</div>
+              <div className="mt-0.5 text-[14px] font-bold text-[#650b2c]">{money(activeMonth.netSales)}</div>
+              <div className="text-[11px] text-[#897b7e]">{activeMonth.soldQty} {T('পিস', 'pcs')}</div>
+            </div>
+            <div className="rounded-xl bg-[#fff8f0] border border-[#eadfe0] px-2 py-2">
+              <div className="text-[11px] text-[#897b7e]">{T('মাসিক খরচ', 'Expenses')}</div>
+              <div className="mt-0.5 text-[14px] font-bold text-[#b33b4c]">{money(activeMonth.operatingExpenses)}</div>
+              <div className="text-[11px] text-[#897b7e]">{T('দান বাদে', 'Excl. charity')}</div>
+            </div>
+            <div className="rounded-xl bg-[#fff8f0] border border-[#eadfe0] px-2 py-2">
+              <div className="text-[11px] text-[#897b7e]">{T('মাসিক লাভ', 'Profit')}</div>
+              <div className={`mt-0.5 text-[14px] font-bold ${activeMonth.profitBeforeCharity >= 0 ? 'text-[#52794b]' : 'text-[#b33b4c]'}`}>
+                {money(activeMonth.profitBeforeCharity)}
+              </div>
+              <div className="text-[11px] text-[#897b7e]">{T('দানের আগে', 'Before charity')}</div>
+            </div>
+            <div className="col-span-2 sm:col-span-1 rounded-xl bg-[#f5e8c9]/55 border border-[#d8b66a] px-2 py-2">
+              <div className="text-[11px] text-[#650b2c]">{T('১০% দান', '10% charity')}</div>
+              <div className="mt-0.5 text-[14px] font-bold text-[#650b2c]">{wholeMoney(activeMonth.charityTarget)}</div>
+              <div className={`text-[11px] font-semibold ${activeMonth.charityDone ? 'text-[#52794b]' : 'text-[#b33b4c]'}`}>
+                {activeMonth.charityTarget <= 0
+                  ? T('লাভ নেই', 'No profit')
+                  : activeMonth.charityDone
+                  ? T('সম্পন্ন', 'Donated')
+                  : T(`বাকি ${wholeMoney(activeMonth.charityRemaining)}`, `Due ${wholeMoney(activeMonth.charityRemaining)}`)}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="stats">
         <StatCard label={T('মোট ক্রয়', 'Total purchases')} value={money(totalPurchases)} note={T('সকল ক্রয় ইনভয়েস', 'All purchase invoices')} />

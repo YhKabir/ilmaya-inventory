@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
 import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
-import { dateFmt, money, num, today } from '../utils';
+import { CHARITY_CATEGORY, dateFmt, isCharityExpense, money, num, today, wholeMoney } from '../utils';
 
 export function ExpensesPage() {
   const { T, lang, expenses, addExpense, deleteExpense, toast } = useApp();
@@ -62,17 +62,22 @@ export function ExpensesPage() {
         isEmpty={expenses.length === 0}
         emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
       >
-        {expenses.slice().reverse().map((x) => (
-          <tr key={x.id}>
-            <td>{dateFmt(x.date, lang)}</td>
-            <td>{x.category}</td>
-            <td>{x.note || '—'}</td>
-            <td>{money(x.amount)}</td>
-            <td>
-              <button type="button" className="icon-btn" onClick={() => void handleDelete(x.id)}>×</button>
-            </td>
-          </tr>
-        ))}
+        {expenses.slice().reverse().map((x) => {
+          const charity = isCharityExpense(x);
+          return (
+            <tr key={x.id} style={charity ? { background: '#fdf6e4' } : undefined}>
+              <td>{dateFmt(x.date, lang)}</td>
+              <td>
+                <b style={charity ? { color: '#650b2c' } : undefined}>{x.category}</b>
+              </td>
+              <td>{String(x.note || '').replace(/\s*\[charity:\d{4}-\d{2}\]/g, '') || '—'}</td>
+              <td><b>{charity && Number.isInteger(num(x.amount)) ? wholeMoney(x.amount) : money(x.amount)}</b></td>
+              <td>
+                <button type="button" className="icon-btn" onClick={() => void handleDelete(x.id)}>×</button>
+              </td>
+            </tr>
+          );
+        })}
       </DataTable>
 
       {open ? (
@@ -85,7 +90,20 @@ export function ExpensesPage() {
               </div>
               <div className="field-wrap">
                 <label>{T('খরচের খাত', 'Category')} *</label>
-                <input className="field" value={category} onChange={(e) => setCategory(e.target.value)} required />
+                <input
+                  className="field"
+                  list="ilmaya-expense-categories"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  required
+                />
+                <datalist id="ilmaya-expense-categories">
+                  <option value={CHARITY_CATEGORY} />
+                  <option value={T('ডেলিভারি', 'Delivery')} />
+                  <option value={T('প্যাকেজিং', 'Packaging')} />
+                  <option value={T('বিজ্ঞাপন', 'Marketing')} />
+                  <option value={T('যাতায়াত', 'Transport')} />
+                </datalist>
               </div>
               <div className="field-wrap">
                 <label>{T('পরিমাণ', 'Amount')} *</label>

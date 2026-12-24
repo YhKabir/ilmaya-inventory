@@ -1,10 +1,11 @@
 import React from 'react';
 import { useApp } from '../AppContext';
 import { DataTable, PageHead, StatCard } from '../components/ui';
-import { calcSupplierDue, exportCSV, money, num, productAvgCost, productStock } from '../utils';
+import { buildMonthlySummaries, calcSupplierDue, exportCSV, money, monthLabel, num, productAvgCost, productStock, wholeMoney } from '../utils';
 
 export function ReportsPage() {
-  const { T, products, suppliers, purchases, supplierPayments, sales, returns, expenses, customerDues, loans, settings } = useApp();
+  const { T, lang, products, suppliers, purchases, supplierPayments, sales, returns, expenses, customerDues, loans, settings } = useApp();
+  const monthlySummaries = buildMonthlySummaries({ purchases, sales, returns, expenses });
 
   const totalPurchases = purchases.reduce((a, x) => a + num(x.total), 0);
   const netSales =
@@ -116,6 +117,24 @@ export function ReportsPage() {
       ]),
     ]);
 
+  const handleExportMonthly = () =>
+    exportCSV('ilmaya-monthly-summary.csv', [
+      ['Month', 'Purchases', 'Purchased Pcs', 'Net Sales', 'Sold Pcs', 'COGS', 'Operating Expenses', 'Profit (Before Charity)', '10% Charity', 'Charity Paid', 'Status'],
+      ...monthlySummaries.map((m) => [
+        m.month,
+        m.purchases,
+        m.purchasedQty,
+        m.netSales,
+        m.soldQty,
+        m.cogs,
+        m.operatingExpenses,
+        m.profitBeforeCharity,
+        m.charityTarget,
+        m.charityPaid,
+        m.charityTarget <= 0 ? 'No profit' : m.charityDone ? 'Donated' : 'Pending',
+      ]),
+    ]);
+
   return (
     <div>
       <PageHead
@@ -158,8 +177,46 @@ export function ReportsPage() {
             <button type="button" className="btn secondary" onClick={handleExportSuppliers}>{T('সাপ্লায়ার CSV', 'Supplier CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportDues}>{T('বাকি কাস্টমার CSV', 'Customer Dues CSV')}</button>
             <button type="button" className="btn secondary" onClick={handleExportLoans}>{T('ঋণ CSV', 'Loans CSV')}</button>
+            <button type="button" className="btn secondary" onClick={handleExportMonthly}>{T('মাসিক রিপোর্ট CSV', 'Monthly CSV')}</button>
           </div>
         </div>
+      </div>
+
+      <div className="panel">
+        <h3>{T('মাসিক হিসাব ও ১০% দান', 'Monthly breakdown & 10% charity')}</h3>
+        <DataTable
+          headers={[
+            T('মাস', 'Month'),
+            T('ক্রয়', 'Purchases'),
+            T('বিক্রয়', 'Sales'),
+            T('খরচ (দান বাদে)', 'Expenses'),
+            T('লাভ', 'Profit'),
+            T('১০% দান', '10% charity'),
+            T('অবস্থা', 'Status'),
+          ]}
+          isEmpty={monthlySummaries.length === 0}
+          emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
+        >
+          {monthlySummaries.map((m) => (
+            <tr key={m.month}>
+              <td><b>{monthLabel(m.month, lang)}</b></td>
+              <td>{money(m.purchases)}<div className="mini">{m.purchasedQty} {T('পিস', 'pcs')}</div></td>
+              <td>{money(m.netSales)}<div className="mini">{m.soldQty} {T('পিস', 'pcs')}</div></td>
+              <td>{money(m.operatingExpenses)}</td>
+              <td className={m.profitBeforeCharity >= 0 ? '' : 'danger-text'}><b>{money(m.profitBeforeCharity)}</b></td>
+              <td><b>{wholeMoney(m.charityTarget)}</b></td>
+              <td>
+                {m.charityTarget <= 0 ? (
+                  <span className="mini">{T('লাভ নেই', 'No profit')}</span>
+                ) : m.charityDone ? (
+                  <b style={{ color: '#52794b' }}>{T('সম্পন্ন', 'Donated')}</b>
+                ) : (
+                  <b style={{ color: '#b33b4c' }}>{T(`বাকি ${wholeMoney(m.charityRemaining)}`, `Due ${wholeMoney(m.charityRemaining)}`)}</b>
+                )}
+              </td>
+            </tr>
+          ))}
+        </DataTable>
       </div>
 
       <div className="panel">

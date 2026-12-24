@@ -1,4 +1,4 @@
-import type { Lang, Product, ProductVariant, Purchase, Supplier, SupplierPayment, ReturnRecord } from './types';
+import type { Expense, Lang, Product, ProductVariant, Purchase, Sale, Supplier, SupplierPayment, ReturnRecord } from './types';
 
 export function num(v: unknown): number {
   const n = Number(v);
@@ -24,6 +24,12 @@ export function money(n: number): string {
   return '৳' + (Number(n) || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
+  });
+}
+
+export function wholeMoney(n: number): string {
+  return '৳' + Math.round(Number(n) || 0).toLocaleString('en-IN', {
+    maximumFractionDigits: 0,
   });
 }
 
@@ -154,3 +160,154 @@ export async function compressImageToDataUrl(file: File, maxDim = 640, quality =
     reader.readAsDataURL(file);
   });
 }
+
+export const CHARITY_CATEGORY = 'দান';
+
+export function charityTag(ym: string): string {
+  return `[charity:${ym}]`;
+}
+
+export function isCharityExpense(e: Pick<Expense, 'category' | 'note'>): boolean {
+  const cat = String(e.category || '').trim().toLowerCase();
+  const note = String(e.note || '');
+  return (
+    cat === CHARITY_CATEGORY ||
+    cat === 'charity' ||
+    cat === 'sadaqah' ||
+    cat === 'donation' ||
+    note.includes('[charity:')
+  );
+}
+
+export function charityMonthForExpense(e: Pick<Expense, 'date' | 'category' | 'note'>): string | null {
+  const m = String(e.note || '').match(/\[charity:(\d{4}-\d{2})\]/);
+  if (m) return m[1];
+  if (isCharityExpense(e)) {
+    const ym = String(e.date || '').slice(0, 7);
+    return /^\d{4}-\d{2}$/.test(ym) ? ym : null;
+  }
+  return null;
+}
+
+export function monthKey(dateStr: string): string {
+  const ym = String(dateStr || '').slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(ym) ? ym : '';
+}
+
+export function monthLabel(ym: string, lang: Lang): string {
+  if (!/^\d{4}-\d{2}$/.test(ym)) return ym || '—';
+  const parsed = new Date(`${ym}-01T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return ym;
+  return parsed.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB', {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export interface MonthlySummary {
+  month: string;
+  purchases: number;
+  purchasedQty: number;
+  netSales: number;
+  soldQty: number;
+  cogs: number;
+  grossProfit: number;
+  operatingExpenses: number;
+  profitBeforeCharity: number;
+  charityTarget: number;
+  charityPaid: number;
+  charityRemaining: number;
+  charityDone: boolean;
+  netProfitAfterCharity: number;
+}
+
+export function buildMonthlySummaries(data: {
+  purchases: Purchase[];
+  sales: Sale[];
+  returns: ReturnRecord[];
+  expenses: Expense[];
+}): MonthlySummary[] {
+  const months = new Set<string>();
+  data.purchases.forEach((p) => { const m = monthKey(p.date); if (m) months.add(m); });
+  data.sales.forEach((s) => { const m = monthKey(s.date); if (m) months.add(m); });
+  data.returns.forEach((r) => { const m = monthKey(r.date); if (m) months.add(m); });
+  data.expenses.forEach((e) => {
+    const target = charityMonthForExpense(e);
+    if (target) {
+      months.add(target);
+    } else {
+      const m = monthKey(e.date);
+      if (m) months.add(m);
+    }
+  });
+
+  return [...months]
+    .sort((a, b) => b.localeCompare(a))
+    .map((month) => {
+      const mPurchases = data.purchases.filter((p) => monthKey(p.date) === month);
+      const mSales = data.sales.filter((s) => monthKey(s.date) === month);
+      const mSaleReturns = data.returns.filter((r) => r.type === 'sale' && monthKey(r.date) === month);
+      const mPurReturns = data.returns.filter((r) => r.type === 'purchase' && monthKey(r.date) === month);
+
+      const purchases = mPurchases.reduce((a, p) => a + num(p.total), 0);
+      const purchasedQty = Math.max(
+        0,
+        mPurchases.reduce(
+          (a, p) => a + (Array.isArray(p.lines) ? p.lines.reduce((s, l) => s + num(l.qty), 0) : 0),
+          0
+        ) - mPurReturns.reduce((a, r) => a + num(r.qty), 0)
+      );
+
+      const netSales =
+        mSales.reduce((a, s) => a + num(s.net), 0) -
+        mSaleReturns.reduce((a, r) => a + num(r.amount), 0);
+      const soldQty = Math.max(
+        0,
+        mSales.reduce(
+          (a, s) =>
+            a +
+            (Array.isArray(s.lines) && s.lines.length
+              ? s.lines.reduce((sum, l) => sum + num(l.qty), 0)
+              : num(s.qty)),
+          0
+        ) - mSaleReturns.reduce((a, r) => a + num(r.qty), 0)
+      );
+      const cogs =
+        mSales.reduce((a, s) => a + num(s.cogs), 0) -
+        mSaleReturns.filter((r) => r.restock).reduce((a, r) => a + num(r.cost), 0);
+
+      const grossProfit = netSales - cogs;
+      const operatingExpenses = data.expenses
+        .filter((e) => !isCharityExpense(e) && monthKey(e.date) === month)
+        .reduce((a, e) => a + num(e.amount), 0);
+
+      const profitBeforeCharity = grossProfit - operatingExpenses;
+      const rawCharity = profitBeforeCharity > 0 ? profitBeforeCharity * 0.1 : 0;
+      const charityTarget = rawCharity > 0 ? Math.ceil(rawCharity / 5) * 5 : 0;
+
+      const charityPaid = data.expenses
+        .filter((e) => isCharityExpense(e) && charityMonthForExpense(e) === month)
+        .reduce((a, e) => a + num(e.amount), 0);
+
+      const charityRemaining = Math.max(0, Math.round(charityTarget - charityPaid));
+      const charityDone = charityTarget <= 0 || charityRemaining <= 0;
+
+      return {
+        month,
+        purchases,
+        purchasedQty,
+        netSales,
+        soldQty,
+        cogs,
+        grossProfit,
+        operatingExpenses,
+        profitBeforeCharity,
+        charityTarget,
+        charityPaid,
+        charityRemaining,
+        charityDone,
+        netProfitAfterCharity: grossProfit - (operatingExpenses + charityPaid),
+      };
+    });
+}
+

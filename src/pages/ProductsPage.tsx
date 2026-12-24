@@ -34,6 +34,7 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) 
     if (!window.confirm(T(`"${p.name}" পণ্যটি মুছে ফেলবেন?`, `Delete product "${p.name}"?`))) return;
     try {
       const outcome = await deleteOrDeactivateProduct(p);
+      setEditing(null);
       toast(
         outcome === 'deactivated'
           ? T('লেনদেনের ইতিহাস আছে, তাই পণ্যটি নিষ্ক্রিয় করা হয়েছে', 'Has transaction history, so it was deactivated')
@@ -139,11 +140,6 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) 
                         {T('বিক্রি', 'Sell')}
                       </button>
                     ) : null}
-                    {isOwner ? (
-                      <button type="button" className="icon-btn" title={T('মুছুন', 'Delete')} onClick={() => void handleDelete(p)}>
-                        <Trash2 size={14} />
-                      </button>
-                    ) : null}
                   </div>
                 </div>
               </article>
@@ -158,6 +154,11 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) 
         <ProductFormModal
           existing={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
+          onDelete={
+            editing !== 'new' && isOwner
+              ? () => handleDelete(editing)
+              : undefined
+          }
           onSave={async (payload) => {
             await saveProduct(payload);
             toast(T('সংরক্ষণ হয়েছে', 'Saved successfully'));
@@ -173,6 +174,7 @@ function ProductFormModal({
   existing,
   onClose,
   onSave,
+  onDelete,
 }: {
   existing: Product | null;
   onClose: () => void;
@@ -188,6 +190,7 @@ function ProductFormModal({
     variants: ProductVariant[];
     active: boolean;
   }) => Promise<void>;
+  onDelete?: () => Promise<void>;
 }) {
   const { T, toast } = useApp();
   const [name, setName] = useState(existing?.name || '');
@@ -384,7 +387,19 @@ function ProductFormModal({
           </button>
         </div>
 
-        <div className="modal-foot">
+        <div className="modal-foot" style={{ flexWrap: 'wrap' }}>
+          {onDelete ? (
+            <button
+              type="button"
+              className="btn danger"
+              style={{ marginRight: 'auto' }}
+              disabled={saving}
+              onClick={() => void onDelete()}
+            >
+              <Trash2 size={14} />
+              {T('ডিলিট', 'Delete')}
+            </button>
+          ) : null}
           <button type="button" className="btn secondary" onClick={onClose}>
             {T('বাতিল', 'Cancel')}
           </button>
