@@ -13,6 +13,7 @@ import {
   Menu,
   Wallet,
   HandCoins,
+  HeartHandshake,
 } from 'lucide-react';
 import { AppProvider, useApp } from './AppContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -28,11 +29,12 @@ import { UsersPage } from './pages/UsersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { CustomerDuesPage } from './pages/CustomerDuesPage';
 import { LoansPage } from './pages/LoansPage';
+import { CharityPage } from './pages/CharityPage';
 import { PublicCatalogPage } from './pages/PublicCatalogPage';
 import { ALL_MODULES, MODULE_LABELS, NAV_LABELS, type ModuleKey } from './types';
 import { dateFmt, today } from './utils';
 
-type NavPage = ModuleKey | 'dues' | 'loans';
+type NavPage = ModuleKey | 'dues' | 'loans' | 'charity';
 
 const NAV_ICONS: Record<ModuleKey, React.ReactNode> = {
   dashboard: <LayoutGrid size={17} />,
@@ -54,6 +56,8 @@ function Shell() {
     T,
     authReady,
     firebaseUser,
+    currentProfile,
+    isOwner,
     allowedModules,
     hasPerm,
     signInWithGoogle,
@@ -71,9 +75,10 @@ function Shell() {
   const isStaff = Boolean(firebaseUser && allowedModules.length > 0);
   const canDues = hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
   const canLoans = hasPerm('purchases') || hasPerm('expenses') || hasPerm('sales') || hasPerm('dashboard') || hasPerm('reports');
+  const canCharity = isOwner || currentProfile?.role === 'Manager' || hasPerm('expenses') || hasPerm('reports');
 
   useEffect(() => {
-    if (isStaff && page !== 'dues' && page !== 'loans' && !allowedModules.includes(page)) {
+    if (isStaff && page !== 'dues' && page !== 'loans' && page !== 'charity' && !allowedModules.includes(page)) {
       setPage(allowedModules[0]);
     }
     if (isStaff && page === 'dues' && !canDues) {
@@ -82,7 +87,10 @@ function Shell() {
     if (isStaff && page === 'loans' && !canLoans) {
       setPage(allowedModules[0]);
     }
-  }, [isStaff, allowedModules, page, canDues, canLoans]);
+    if (isStaff && page === 'charity' && !canCharity) {
+      setPage(allowedModules[0]);
+    }
+  }, [isStaff, allowedModules, page, canDues, canLoans, canCharity]);
 
   const go = (next: NavPage) => {
     if (next === 'dues') {
@@ -100,6 +108,15 @@ function Shell() {
         return;
       }
       setPage('loans');
+      setSidebarOpen(false);
+      return;
+    }
+    if (next === 'charity') {
+      if (!canCharity) {
+        toast(T('এই মডিউলের পারমিশন আপনার নেই', 'You do not have permission for this module'));
+        return;
+      }
+      setPage('charity');
       setSidebarOpen(false);
       return;
     }
@@ -127,6 +144,8 @@ function Shell() {
       ? T('বাকি কাস্টমার ও ক্যাশ', 'Customer Dues & Cash')
       : page === 'loans'
       ? T('ঋণ ও পরিশোধ', 'Loans & Repayments')
+      : page === 'charity'
+      ? T('দান ও সাদাকাহ', 'Charity & Sadaqah')
       : MODULE_LABELS[page][lang === 'bn' ? 0 : 1]
     : T('পণ্য ক্যাটালগ', 'Product Catalogue');
 
@@ -147,6 +166,8 @@ function Shell() {
         return <CustomerDuesPage />;
       case 'loans':
         return <LoansPage />;
+      case 'charity':
+        return <CharityPage />;
       case 'products':
         return (
           <ProductsPage
@@ -230,6 +251,16 @@ function Shell() {
                       <span>{T('ঋণ', 'Loans')}</span>
                     </button>
                   ) : null}
+                  {k === 'expenses' && canCharity ? (
+                    <button
+                      type="button"
+                      className={`nav ${page === 'charity' ? 'active' : ''}`}
+                      onClick={() => go('charity')}
+                    >
+                      <i><HeartHandshake size={17} /></i>
+                      <span>{T('দান', 'Charity')}</span>
+                    </button>
+                  ) : null}
                 </React.Fragment>
               ))}
               {!hasPerm('sales') && canDues ? (
@@ -250,6 +281,16 @@ function Shell() {
                 >
                   <i><HandCoins size={17} /></i>
                   <span>{T('ঋণ', 'Loans')}</span>
+                </button>
+              ) : null}
+              {!hasPerm('expenses') && canCharity ? (
+                <button
+                  type="button"
+                  className={`nav ${page === 'charity' ? 'active' : ''}`}
+                  onClick={() => go('charity')}
+                >
+                  <i><HeartHandshake size={17} /></i>
+                  <span>{T('দান', 'Charity')}</span>
                 </button>
               ) : null}
             </nav>
