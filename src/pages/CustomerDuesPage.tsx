@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useApp } from '../AppContext';
-import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { DataTable, Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { CustomerDue, Sale } from '../types';
 import { calcSupplierDue, dateFmt, money, num, productAvgCost, productStock, today } from '../utils';
 
@@ -169,6 +169,15 @@ export function CustomerDuesPage() {
 
   const dueCustomerCount = allCustomers.filter((c) => c.dueRemaining > 0).length;
   const paidCustomerCount = allCustomers.filter((c) => c.dueRemaining <= 0).length;
+  const customerDueOptions: NameAutocompleteOption[] = allCustomers
+    .filter((c) => !c.isWalkIn)
+    .map((c) => ({
+      id: c.key,
+      name: c.name,
+      sub: c.phone || undefined,
+      meta: c.dueRemaining > 0 ? `${T('বাকি', 'Due')} ${money(c.dueRemaining)}` : T('পুরাতন', 'Existing'),
+      tone: c.dueRemaining > 0 ? 'danger' : 'success',
+    }));
 
   const visibleCustomers = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -751,11 +760,21 @@ export function CustomerDuesPage() {
             <div className="form-grid">
               <div className="field-wrap">
                 <label>{T('কাস্টমারের নাম *', 'Customer name *')}</label>
-                <input
-                  className="field"
+                <NameAutocomplete
                   required
                   value={form.customer}
-                  onChange={(e) => setForm({ ...form, customer: e.target.value })}
+                  options={customerDueOptions}
+                  placeholder={T('নাম লিখুন বা আগের তালিকা থেকে বাছাই করুন', 'Type new or pick existing')}
+                  newHintLabel={T('নতুন কাস্টমার হিসেবে যোগ হবে:', 'Will add as new customer:')}
+                  onChange={(val) => setForm({ ...form, customer: val })}
+                  onSelectOption={(opt) => {
+                    const matched = allCustomers.find((c) => c.key === opt.id);
+                    setForm((prev) => ({
+                      ...prev,
+                      customer: opt.name,
+                      phone: matched?.phone || prev.phone,
+                    }));
+                  }}
                 />
               </div>
               <div className="field-wrap">

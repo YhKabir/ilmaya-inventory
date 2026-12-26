@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { Modal, PageHead, StatCard } from '../components/ui';
+import { Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { Loan } from '../types';
 import { dateFmt, money, num, today } from '../utils';
 
@@ -60,6 +60,70 @@ export function LoansPage() {
   const visibleLoans = filter === 'all' ? loans : filter === 'given' ? givenLoans : takenLoans;
 
   const hasIlmaLoan = loans.some((l) => !isGiven(l) && l.lender.includes('ইলমা'));
+
+  const loanPersonMap = new Map<
+    string,
+    { name: string; phone: string; takenRem: number; givenRem: number; hasTaken: boolean; hasGiven: boolean }
+  >();
+  loans.forEach((l) => {
+    const name = (l.lender || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    const rem = Math.max(0, num(l.totalAmount) - num(l.paidAmount));
+    const entry = loanPersonMap.get(key) || {
+      name,
+      phone: '',
+      takenRem: 0,
+      givenRem: 0,
+      hasTaken: false,
+      hasGiven: false,
+    };
+    if (!entry.phone && l.phone) entry.phone = l.phone.trim();
+    if (isGiven(l)) {
+      entry.hasGiven = true;
+      entry.givenRem += rem;
+    } else {
+      entry.hasTaken = true;
+      entry.takenRem += rem;
+    }
+    loanPersonMap.set(key, entry);
+  });
+
+  const loanPersonOptions: NameAutocompleteOption[] = [...loanPersonMap.values()]
+    .sort((a, b) => {
+      const aMatch = form.direction === 'given' ? a.hasGiven : a.hasTaken;
+      const bMatch = form.direction === 'given' ? b.hasGiven : b.hasTaken;
+      if (aMatch !== bMatch) return aMatch ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    })
+    .map((p) => {
+      let meta = T('পুরাতন', 'Existing');
+      let tone: NameAutocompleteOption['tone'] = 'success';
+      if (form.direction === 'taken') {
+        if (p.takenRem > 0) {
+          meta = `${T('বাকি', 'Payable')} ${money(p.takenRem)}`;
+          tone = 'danger';
+        } else if (p.givenRem > 0) {
+          meta = `${T('পাওনা', 'Receivable')} ${money(p.givenRem)}`;
+          tone = 'neutral';
+        }
+      } else {
+        if (p.givenRem > 0) {
+          meta = `${T('পাওনা', 'Receivable')} ${money(p.givenRem)}`;
+          tone = 'danger';
+        } else if (p.takenRem > 0) {
+          meta = `${T('বাকি', 'Payable')} ${money(p.takenRem)}`;
+          tone = 'neutral';
+        }
+      }
+      return {
+        id: p.name.toLowerCase(),
+        name: p.name,
+        sub: p.phone || undefined,
+        meta,
+        tone,
+      };
+    });
 
   const openNew = (direction: 'taken' | 'given') => {
     setEditing(null);
@@ -425,11 +489,21 @@ export function LoansPage() {
                     ? T('যাকে ঋণ দিচ্ছেন *', 'Borrower name *')
                     : T('যার কাছ থেকে ঋণ নেওয়া হয়েছে *', 'Lender name *')}
                 </label>
-                <input
-                  className="field"
+                <NameAutocomplete
                   required
                   value={form.lender}
-                  onChange={(e) => setForm({ ...form, lender: e.target.value })}
+                  options={loanPersonOptions}
+                  placeholder={T('নাম লিখুন বা আগের তালিকা থেকে বাছাই করুন', 'Type new or pick existing')}
+                  newHintLabel={T('নতুন নাম হিসেবে যোগ হবে:', 'Will add as new:')}
+                  onChange={(val) => setForm({ ...form, lender: val })}
+                  onSelectOption={(opt) => {
+                    const savedPhone = loanPersonMap.get(opt.name.toLowerCase())?.phone;
+                    setForm((prev) => ({
+                      ...prev,
+                      lender: opt.name,
+                      phone: savedPhone || prev.phone,
+                    }));
+                  }}
                 />
               </div>
               <div className="field-wrap">

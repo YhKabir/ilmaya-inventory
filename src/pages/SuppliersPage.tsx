@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { DataTable, Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { Supplier } from '../types';
 import { calcSupplierDue, dateFmt, money, num, today } from '../utils';
 
@@ -133,12 +133,23 @@ function SupplierModal({
   onClose: () => void;
   onSave: (input: { id?: string; name: string; phone: string; address: string; openingDue: number }) => Promise<void>;
 }) {
-  const { T, toast } = useApp();
+  const { T, suppliers, purchases, supplierPayments, returns, toast } = useApp();
   const [name, setName] = useState(existing?.name || '');
   const [phone, setPhone] = useState(existing?.phone || '');
   const [address, setAddress] = useState(existing?.address || '');
   const [openingDue, setOpeningDue] = useState(existing?.openingDue || 0);
   const [saving, setSaving] = useState(false);
+
+  const supplierOptions: NameAutocompleteOption[] = suppliers.map((s) => {
+    const due = calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns);
+    return {
+      id: s.id,
+      name: s.name,
+      sub: s.phone || undefined,
+      meta: due > 0 ? `${T('বকেয়া', 'Due')} ${money(due)}` : T('পুরাতন', 'Existing'),
+      tone: due > 0 ? 'danger' : 'success',
+    };
+  });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,7 +173,22 @@ function SupplierModal({
         <div className="form-grid">
           <div className="field-wrap">
             <label>{T('সাপ্লায়ারের নাম', 'Supplier name')} *</label>
-            <input className="field" value={name} onChange={(e) => setName(e.target.value)} required />
+            <NameAutocomplete
+              required
+              value={name}
+              options={supplierOptions}
+              placeholder={T('নাম লিখুন বা আগের তালিকা দেখুন', 'Type new or see existing')}
+              newHintLabel={T('নতুন সাপ্লায়ার হিসেবে যোগ হবে:', 'Will add as new supplier:')}
+              onChange={setName}
+              onSelectOption={(opt) => {
+                const matched = suppliers.find((s) => s.id === opt.id);
+                if (matched) {
+                  setName(matched.name);
+                  if (matched.phone && !phone) setPhone(matched.phone);
+                  if (matched.address && !address) setAddress(matched.address);
+                }
+              }}
+            />
           </div>
           <div className="field-wrap">
             <label>{T('ফোন', 'Phone')}</label>

@@ -503,7 +503,7 @@ service cloud.firestore {
           (hasAnyPerm(['purchases']) && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'supplierId', 'supplierName', 'lines', 'subtotal', 'extra', 'discount', 'total', 'paid', 'updatedAt'])) ||
           (hasAnyPerm(['returns']) && incoming().diff(existing()).affectedKeys().hasOnly(['lines', 'updatedAt']))
         );
-      allow delete: if isValidId(purchaseId) && hasAnyPerm(['purchases']);
+      allow delete: if isValidId(purchaseId) && isOwner();
     }
 
     match /supplierPayments/{paymentId} {
@@ -537,7 +537,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         hasAnyPerm(['returns']) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['returned', 'lines', 'updatedAt']);
-      allow delete: if isValidId(saleId) && hasAnyPerm(['sales']);
+      allow delete: if isValidId(saleId) && isOwner();
     }
 
     match /returns/{returnId} {
@@ -563,7 +563,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         hasAnyPerm(['expenses']);
       allow update: if false;
-      allow delete: if isValidId(expenseId) && hasAnyPerm(['expenses']);
+      allow delete: if isValidId(expenseId) && isOwner();
     }
 
     match /movements/{movementId} {
@@ -576,7 +576,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         hasAnyPerm(['products', 'purchases', 'sales', 'returns']);
       allow update: if false;
-      allow delete: if isValidId(movementId) && hasAnyPerm(['purchases', 'sales']);
+      allow delete: if isValidId(movementId) && isOwner();
     }
 
     match /auditLogs/{logId} {

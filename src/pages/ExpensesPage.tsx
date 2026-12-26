@@ -4,13 +4,15 @@ import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
 import { CHARITY_CATEGORY, dateFmt, isCharityExpense, money, num, today, wholeMoney } from '../utils';
 
 export function ExpensesPage() {
-  const { T, lang, expenses, addExpense, deleteExpense, toast } = useApp();
+  const { T, lang, expenses, isOwner, addExpense, deleteExpense, toast } = useApp();
   const [open, setOpen] = useState(false);
   const [date, setDate] = useState(today());
   const [category, setCategory] = useState('');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const total = expenses.reduce((a, x) => a + num(x.amount), 0);
 
@@ -32,12 +34,16 @@ export function ExpensesPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!window.confirm(T('এই খরচ মুছবেন?', 'Delete this expense?'))) return;
+    if (!isOwner) return;
+    setDeletingId(id);
     try {
       await deleteExpense(id);
-      toast(T('মুছে ফেলা হয়েছে', 'Deleted'));
+      setConfirmDeleteId(null);
+      toast(T('মুছে ফেলা হয়েছে · টাকা ক্যাশে ফেরত যুক্ত হয়েছে', 'Deleted · amount returned to cash'));
     } catch (err) {
       toast((err as Error).message);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -58,7 +64,11 @@ export function ExpensesPage() {
       </div>
 
       <DataTable
-        headers={[T('তারিখ', 'Date'), T('খাত', 'Category'), T('বিবরণ', 'Description'), T('পরিমাণ', 'Amount'), T('কাজ', 'Action')]}
+        headers={
+          isOwner
+            ? [T('তারিখ', 'Date'), T('খাত', 'Category'), T('বিবরণ', 'Description'), T('পরিমাণ', 'Amount'), T('কাজ', 'Action')]
+            : [T('তারিখ', 'Date'), T('খাত', 'Category'), T('বিবরণ', 'Description'), T('পরিমাণ', 'Amount')]
+        }
         isEmpty={expenses.length === 0}
         emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
       >
@@ -72,9 +82,33 @@ export function ExpensesPage() {
               </td>
               <td>{String(x.note || '').replace(/\s*\[charity:\d{4}-\d{2}\]/g, '') || '—'}</td>
               <td><b>{charity && Number.isInteger(num(x.amount)) ? wholeMoney(x.amount) : money(x.amount)}</b></td>
-              <td>
-                <button type="button" className="icon-btn" onClick={() => void handleDelete(x.id)}>×</button>
-              </td>
+              {isOwner ? (
+                <td>
+                  {confirmDeleteId === x.id ? (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        className="btn danger"
+                        disabled={deletingId === x.id}
+                        style={{ minHeight: 26, padding: '2px 9px', fontSize: 11.5 }}
+                        onClick={() => void handleDelete(x.id)}
+                      >
+                        {deletingId === x.id ? T('মুছছে...', '...') : T('মুছুন', 'Delete')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ minHeight: 26, padding: '2px 8px', fontSize: 11.5 }}
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        {T('না', 'No')}
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="icon-btn" onClick={() => setConfirmDeleteId(x.id)}>×</button>
+                  )}
+                </td>
+              ) : null}
             </tr>
           );
         })}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { DataTable, Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { Sale } from '../types';
 import { dateFmt, findVariantRef, money, num, productStock, suggestedSellingPrice, today } from '../utils';
 
@@ -46,7 +46,6 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 
   const [date, setDate] = useState(today());
   const [customer, setCustomer] = useState('');
-  const [customerMenuOpen, setCustomerMenuOpen] = useState(false);
   const [items, setItems] = useState<DraftSaleItem[]>([]);
   const [overallDiscount, setOverallDiscount] = useState(0);
   const [showDiscBox, setShowDiscBox] = useState(false);
@@ -78,13 +77,17 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
       if (!customerNameMap.has(key)) customerNameMap.set(key, name);
     }
   );
-  const knownCustomers = [...customerNameMap.values()].sort((a, b) => a.localeCompare(b));
-  const customerQuery = customer.trim().toLowerCase();
-  const matchedCustomers = customerQuery
-    ? knownCustomers.filter((name) => name.toLowerCase().includes(customerQuery))
-    : knownCustomers;
-  const hasExactCustomerMatch =
-    Boolean(customerQuery) && knownCustomers.some((name) => name.toLowerCase() === customerQuery);
+  const customerOptions: NameAutocompleteOption[] = [...customerNameMap.values()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const due = dueByCustomer.get(name.toLowerCase()) || 0;
+      return {
+        id: name.toLowerCase(),
+        name,
+        meta: due > 0 ? `${T('বাকি', 'Due')} ${money(due)}` : T('পুরাতন', 'Existing'),
+        tone: due > 0 ? 'danger' : 'success',
+      };
+    });
 
   const reservedQty = (vid: string) =>
     items.filter((it) => it.variantId === vid).reduce((a, it) => a + num(it.qty), 0);
@@ -225,60 +228,19 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
             <label>{T('তারিখ', 'Date')} *</label>
             <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
           </div>
-          <div className="field-wrap relative">
+          <div className="field-wrap">
             <label>{T('ক্রেতার নাম', 'Customer name')}{dueMode ? ' *' : ''}</label>
-            <input
-              className="field"
-              autoComplete="off"
+            <NameAutocomplete
               value={customer}
-              onFocus={() => setCustomerMenuOpen(true)}
-              onBlur={() => setTimeout(() => setCustomerMenuOpen(false), 150)}
-              onChange={(e) => {
-                setCustomer(e.target.value);
-                setCustomerMenuOpen(true);
-              }}
+              onChange={setCustomer}
+              options={customerOptions}
+              newHintLabel={T('নতুন কাস্টমার হিসেবে যোগ হবে:', 'Will add as new customer:')}
               placeholder={
                 dueMode
                   ? T('কাস্টমারের নাম লিখুন বা বাছাই করুন', 'Type or pick customer name')
                   : T('নতুন নাম লিখুন বা পুরাতন বাছাই করুন', 'Type new or pick existing')
               }
             />
-            {customerMenuOpen && (matchedCustomers.length > 0 || (customerQuery && !hasExactCustomerMatch)) ? (
-              <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#d8b66a] bg-[#fffdf9] shadow-lg divide-y divide-[#eadfe0]">
-                {matchedCustomers.map((name) => {
-                  const due = dueByCustomer.get(name.toLowerCase()) || 0;
-                  return (
-                    <button
-                      key={name}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setCustomer(name);
-                        setCustomerMenuOpen(false);
-                      }}
-                      className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[13.5px] text-[#30232a] hover:bg-[#f5e8c9]/65 transition-colors cursor-pointer"
-                    >
-                      <span className="truncate font-medium">{name}</span>
-                      {due > 0 ? (
-                        <span className="text-[11.5px] font-semibold text-[#b33b4c] whitespace-nowrap shrink-0">
-                          {T('বাকি', 'Due')} {money(due)}
-                        </span>
-                      ) : (
-                        <span className="text-[11.5px] text-[#52794b] whitespace-nowrap shrink-0">
-                          {T('পুরাতন', 'Existing')}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-                {customerQuery && !hasExactCustomerMatch ? (
-                  <div className="px-3 py-2 text-[12px] text-[#650b2c] bg-[#fff8f0]">
-                    {T('নতুন কাস্টমার হিসেবে যোগ হবে:', 'Will add as new customer:')}{' '}
-                    <b>{customer.trim()}</b>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
           </div>
         </div>
 
@@ -439,7 +401,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 }
 
 export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => void }) {
-  const { T, lang, sales, returns, customerDues, deleteSale, toast } = useApp();
+  const { T, lang, sales, returns, customerDues, isOwner, deleteSale, toast } = useApp();
   const [showNew, setShowNew] = useState(false);
   const [detail, setDetail] = useState<Sale | null>(null);
   const [tab, setTab] = useState<'invoices' | 'customers'>('invoices');
@@ -524,6 +486,7 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
   );
 
   const handleDelete = async (s: Sale) => {
+    if (!isOwner) return;
     if (!window.confirm(T(`বিক্রয় ইনভয়েস ${s.invoice} ডিলিট করবেন?`, `Delete sale invoice ${s.invoice}?`))) return;
     try {
       await deleteSale(s);
@@ -538,7 +501,11 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
     <div>
       <PageHead
         title={T('বিক্রয় ব্যবস্থাপনা', 'Sales management')}
-        sub={T('ইনভয়েসে ক্লিক করে ডিটেইলস দেখুন বা ডিলিট করুন; বিক্রয়ে সঙ্গে সঙ্গে স্টক কমে', 'Tap an invoice to view details or delete; instant stock deduction on sale')}
+        sub={
+          isOwner
+            ? T('ইনভয়েসে ক্লিক করে ডিটেইলস দেখুন বা ডিলিট করুন; বিক্রয়ে সঙ্গে সঙ্গে স্টক কমে', 'Tap an invoice to view details or delete; instant stock deduction on sale')
+            : T('ইনভয়েসে ক্লিক করে ডিটেইলস দেখুন; বিক্রয়ে সঙ্গে সঙ্গে স্টক কমে', 'Tap an invoice to view details; instant stock deduction on sale')
+        }
         action={
           <button type="button" className="btn" onClick={() => setShowNew(true)}>
             + {T('নতুন বিক্রয়', 'New sale')}
@@ -719,11 +686,13 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
           <div className="summary-row"><b>{T('নেট বিক্রয়', 'Net sale')}</b><b>{money(detail.net)}</b></div>
           <div className="summary-row"><span>COGS</span><b>{money(detail.cogs)}</b></div>
           <div className="summary-row"><span>{T('লাভ', 'Profit')}</span><b>{money(detail.net - detail.cogs)}</b></div>
-          <div className="quick-actions" style={{ marginTop: 16 }}>
-            <button type="button" className="btn danger" onClick={() => void handleDelete(detail)}>
-              {T('ইনভয়েস ডিলিট', 'Delete invoice')}
-            </button>
-          </div>
+          {isOwner ? (
+            <div className="quick-actions" style={{ marginTop: 16 }}>
+              <button type="button" className="btn danger" onClick={() => void handleDelete(detail)}>
+                {T('ইনভয়েস ডিলিট', 'Delete invoice')}
+              </button>
+            </div>
+          ) : null}
           <div className="modal-foot">
             <button type="button" className="btn secondary" onClick={() => setDetail(null)}>{T('বন্ধ করুন', 'Close')}</button>
           </div>

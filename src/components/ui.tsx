@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 
 export function PageHead({
@@ -117,3 +117,104 @@ export function Modal({
     </div>
   );
 }
+
+export interface NameAutocompleteOption {
+  id?: string;
+  name: string;
+  meta?: string;
+  sub?: string;
+  tone?: 'danger' | 'success' | 'neutral';
+}
+
+export function NameAutocomplete({
+  value,
+  onChange,
+  options,
+  onSelectOption,
+  placeholder,
+  required,
+  autoFocus,
+  newHintLabel,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  options: NameAutocompleteOption[];
+  onSelectOption?: (option: NameAutocompleteOption) => void;
+  placeholder?: string;
+  required?: boolean;
+  autoFocus?: boolean;
+  newHintLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const query = value.trim().toLowerCase();
+  const matched = query
+    ? options.filter(
+        (opt) =>
+          opt.name.toLowerCase().includes(query) ||
+          (opt.sub ? opt.sub.toLowerCase().includes(query) : false)
+      )
+    : options;
+  const hasExact =
+    Boolean(query) && options.some((opt) => opt.name.toLowerCase() === query);
+  const showMenu = open && (matched.length > 0 || (Boolean(query) && !hasExact && Boolean(newHintLabel)));
+
+  return (
+    <div className="relative">
+      <input
+        className="field"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        required={required}
+        value={value}
+        placeholder={placeholder}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setOpen(true);
+        }}
+      />
+      {showMenu ? (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#d8b66a] bg-[#fffdf9] shadow-lg divide-y divide-[#eadfe0]">
+          {matched.map((opt, idx) => (
+            <button
+              key={opt.id || `${opt.name}_${idx}`}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                onChange(opt.name);
+                onSelectOption?.(opt);
+                setOpen(false);
+              }}
+              className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[13.5px] text-[#30232a] hover:bg-[#f5e8c9]/65 transition-colors cursor-pointer"
+            >
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{opt.name}</span>
+                {opt.sub ? <span className="block truncate text-[11px] text-[#897b7e]">{opt.sub}</span> : null}
+              </span>
+              {opt.meta ? (
+                <span
+                  className={`text-[11.5px] whitespace-nowrap shrink-0 ${
+                    opt.tone === 'danger'
+                      ? 'font-semibold text-[#b33b4c]'
+                      : opt.tone === 'success'
+                      ? 'text-[#52794b]'
+                      : 'text-[#897b7e]'
+                  }`}
+                >
+                  {opt.meta}
+                </span>
+              ) : null}
+            </button>
+          ))}
+          {query && !hasExact && newHintLabel ? (
+            <div className="px-3 py-2 text-[12px] text-[#650b2c] bg-[#fff8f0]">
+              {newHintLabel} <b>{value.trim()}</b>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+

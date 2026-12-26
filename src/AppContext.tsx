@@ -1558,6 +1558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deletePurchase: AppContextValue['deletePurchase'] = async (pur) => {
+    if (!isOwner) throw new Error(T('শুধু Admin ডিলিট করতে পারবেন', 'Only Admin can delete'));
     const reason = canReversePurchase(pur);
     if (reason) throw new Error(reason);
     const batch = writeBatch(db);
@@ -1726,6 +1727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteSale: AppContextValue['deleteSale'] = async (sale) => {
+    if (!isOwner) throw new Error(T('শুধু Admin ডিলিট করতে পারবেন', 'Only Admin can delete'));
     const returnedQty = sale.lines.reduce((a, l) => a + num(l.returned), 0) || num(sale.returned);
     if (returnedQty > 0) {
       throw new Error(T('এই বিক্রয়ের রিটার্ন রেকর্ড আছে, তাই সরাসরি ডিলিট করা যাবে না', 'Cannot delete directly because returns exist'));
@@ -1909,6 +1911,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteExpense: AppContextValue['deleteExpense'] = async (id) => {
+    if (!isOwner) throw new Error(T('শুধু Admin ডিলিট করতে পারবেন', 'Only Admin can delete'));
     try {
       await deleteDoc(doc(db, 'expenses', id));
       await logAudit('Delete expense', id);

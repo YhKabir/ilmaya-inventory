@@ -110,6 +110,8 @@ export function DashboardPage({
     !suppliers.some((s) => s.id === 'sup_shafiq_cloth');
   const [importing, setImporting] = React.useState(false);
   const [donatingMonth, setDonatingMonth] = React.useState<string | null>(null);
+  const [activeCharityMonth, setActiveCharityMonth] = React.useState<string | null>(null);
+  const [charityInput, setCharityInput] = React.useState('');
   const [selectedMonth, setSelectedMonth] = React.useState<string>('all');
 
   const isAdminOrManager = isOwner || currentProfile?.role === 'Manager';
@@ -137,19 +139,15 @@ export function DashboardPage({
     ? monthlySummaries.filter((m) => m.charityTarget > 0 && !m.charityDone)
     : [];
 
-  const handleMarkCharityPaid = async (row: MonthlySummary) => {
+  const handleMarkCharityPaid = async (e: React.FormEvent, row: MonthlySummary) => {
+    e.preventDefault();
     const label = monthLabel(row.month, lang);
-    const amt = row.charityRemaining;
-    if (
-      !window.confirm(
-        T(
-          `${label} মাসের লাভের ১০% দান হিসেবে ${wholeMoney(amt)} খরচের খাতায় যোগ করবেন?`,
-          `Record ${wholeMoney(amt)} as 10% charity expense for ${label}?`
-        )
-      )
-    ) {
+    const amt = num(charityInput);
+    if (amt <= 0) {
+      toast(T('সঠিক দানের পরিমাণ লিখুন', 'Enter a valid donation amount'));
       return;
     }
+    const afterRemaining = Math.max(0, Math.round(row.charityRemaining - amt));
     setDonatingMonth(row.month);
     try {
       await addExpense({
@@ -158,11 +156,18 @@ export function DashboardPage({
         amount: amt,
         note: `${label} মাসের লাভের ১০% দান ${charityTag(row.month)}`,
       });
+      setActiveCharityMonth(null);
+      setCharityInput('');
       toast(
-        T(
-          `${label}-এর দান (${wholeMoney(amt)}) খরচের খাতায় যুক্ত হয়েছে`,
-          `Charity (${wholeMoney(amt)}) added to expenses for ${label}`
-        )
+        afterRemaining > 0
+          ? T(
+              `${label}-এর দান (${wholeMoney(amt)}) যুক্ত হয়েছে · বাকি ${wholeMoney(afterRemaining)}`,
+              `Donated ${wholeMoney(amt)} for ${label} · ${wholeMoney(afterRemaining)} remaining`
+            )
+          : T(
+              `${label}-এর সম্পূর্ণ দান (${wholeMoney(amt)}) সম্পন্ন হয়েছে`,
+              `Full charity (${wholeMoney(amt)}) completed for ${label}`
+            )
       );
     } catch (err) {
       toast((err as Error).message);
@@ -242,49 +247,105 @@ export function DashboardPage({
 
       {pendingCharity.length > 0 ? (
         <div className="mb-3 flex flex-col gap-2">
-          {pendingCharity.map((row) => (
-            <div
-              key={row.month}
-              className="rounded-xl border border-[#d8b66a] bg-[#f5e8c9]/65 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2"
-            >
-              <div className="text-[13.5px] leading-snug text-[#30232a]">
-                <b className="text-[#650b2c]">{monthLabel(row.month, lang)}</b>
-                {' — '}
-                {T('লাভের', 'profit')}{' '}
-                <b>{money(row.profitBeforeCharity)}</b>{' '}
-                {T('এর ১০% দান:', '→ 10% charity:')}{' '}
-                <b className="text-[#650b2c] text-[15px]">{wholeMoney(row.charityRemaining)}</b>
-                {row.charityPaid > 0 ? (
-                  <span className="ml-1.5 text-[12px] text-[#52794b]">
-                    ({T(`আগে দেওয়া: ${wholeMoney(row.charityPaid)}`, `paid: ${wholeMoney(row.charityPaid)}`)})
-                  </span>
-                ) : null}
-              </div>
-              <div className="flex items-center gap-1.5">
-                {isOwner || hasPerm('expenses') ? (
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={donatingMonth === row.month}
-                    style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
-                    onClick={() => void handleMarkCharityPaid(row)}
+          {pendingCharity.map((row) => {
+            const isEditingCharity = activeCharityMonth === row.month;
+            const typedAmt = num(charityInput);
+            const previewRemaining = Math.max(0, Math.round(row.charityRemaining - typedAmt));
+            return (
+              <div
+                key={row.month}
+                className="rounded-xl border border-[#d8b66a] bg-[#f5e8c9]/65 px-3.5 py-2.5 flex flex-col gap-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[13.5px] leading-snug text-[#30232a]">
+                    <b className="text-[#650b2c]">{monthLabel(row.month, lang)}</b>
+                    {' — '}
+                    {T('লাভের', 'profit')}{' '}
+                    <b>{money(row.profitBeforeCharity)}</b>{' '}
+                    {T('এর ১০% দান বাকি:', '→ 10% charity due:')}{' '}
+                    <b className="text-[#650b2c] text-[15px]">{wholeMoney(row.charityRemaining)}</b>
+                    {row.charityPaid > 0 ? (
+                      <span className="ml-1.5 text-[12px] text-[#52794b]">
+                        ({T(`দেওয়া হয়েছে: ${wholeMoney(row.charityPaid)}`, `donated: ${wholeMoney(row.charityPaid)}`)})
+                      </span>
+                    ) : null}
+                  </div>
+                  {!isEditingCharity ? (
+                    <div className="flex items-center gap-1.5">
+                      {isOwner || hasPerm('expenses') ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ minHeight: 32, padding: '4px 12px', fontSize: 12 }}
+                          onClick={() => {
+                            setActiveCharityMonth(row.month);
+                            setCharityInput(String(row.charityRemaining));
+                          }}
+                        >
+                          {T('দান সম্পন্ন', 'Mark donated')}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                        onClick={() => onGo('charity')}
+                      >
+                        {T('বিস্তারিত', 'Details')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {isEditingCharity ? (
+                  <form
+                    onSubmit={(e) => void handleMarkCharityPaid(e, row)}
+                    className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[#d8b66a]/55"
                   >
-                    {donatingMonth === row.month
-                      ? T('যুক্ত হচ্ছে...', 'Saving...')
-                      : T('দান সম্পন্ন', 'Mark donated')}
-                  </button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        className="field"
+                        type="number"
+                        min="1"
+                        step="1"
+                        required
+                        autoFocus
+                        value={charityInput}
+                        onChange={(e) => setCharityInput(e.target.value)}
+                        placeholder={T('কত টাকা দান?', 'Amount?')}
+                        style={{ width: 120, minHeight: 32, padding: '3px 8px', fontSize: 13 }}
+                      />
+                      <button
+                        type="submit"
+                        className="btn"
+                        disabled={donatingMonth === row.month}
+                        style={{ minHeight: 32, padding: '3px 12px', fontSize: 12 }}
+                      >
+                        {donatingMonth === row.month ? T('সেভ হচ্ছে...', 'Saving...') : T('ওকে', 'OK')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        style={{ minHeight: 32, padding: '3px 10px', fontSize: 12 }}
+                        onClick={() => {
+                          setActiveCharityMonth(null);
+                          setCharityInput('');
+                        }}
+                      >
+                        {T('বাতিল', 'Cancel')}
+                      </button>
+                    </div>
+                    <div className="text-[12px] text-[#30232a] whitespace-nowrap">
+                      {T('বাকি থাকবে:', 'Remaining:')}{' '}
+                      <b className={previewRemaining > 0 ? 'text-[#b33b4c]' : 'text-[#52794b]'}>
+                        {previewRemaining > 0 ? wholeMoney(previewRemaining) : T('৳0 (সম্পন্ন)', '৳0 (Done)')}
+                      </b>
+                    </div>
+                  </form>
                 ) : null}
-                <button
-                  type="button"
-                  className="btn secondary"
-                  style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => onGo('charity')}
-                >
-                  {T('বিস্তারিত', 'Details')}
-                </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
 

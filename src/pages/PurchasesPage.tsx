@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useApp } from '../AppContext';
-import { DataTable, Modal, PageHead, StatCard } from '../components/ui';
+import { DataTable, Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { Purchase } from '../types';
-import { dateFmt, money, num, productStock, today } from '../utils';
+import { calcSupplierDue, dateFmt, money, num, productStock, today } from '../utils';
 
 interface DraftLine {
   key: string;
@@ -23,7 +23,7 @@ export function PurchaseModal({
   existing?: Purchase | null;
   onClose: () => void;
 }) {
-  const { T, suppliers, products, createPurchase, updatePurchase, toast } = useApp();
+  const { T, suppliers, purchases, supplierPayments, returns, products, createPurchase, updatePurchase, toast } = useApp();
 
   const variantOptions: Array<{ value: string; label: string }> = [];
   products
@@ -44,15 +44,29 @@ export function PurchaseModal({
       }
     });
 
+  const existingSup = existing?.supplierId ? suppliers.find((s) => s.id === existing.supplierId) : null;
   const [supplierId, setSupplierId] = useState(
-    existing?.supplierId || (suppliers[0]?.id ?? '__new__')
+    existing?.supplierId || '__new__'
   );
-  const [newSupplierName, setNewSupplierName] = useState('');
+  const [newSupplierName, setNewSupplierName] = useState(
+    existingSup?.name || existing?.supplierName || ''
+  );
   const [date, setDate] = useState(existing?.date || today());
   const [extra, setExtra] = useState(existing?.extra || 0);
   const [discount, setDiscount] = useState(existing?.discount || 0);
   const [paid, setPaid] = useState(existing?.paid || 0);
   const [saving, setSaving] = useState(false);
+
+  const supplierOptions: NameAutocompleteOption[] = suppliers.map((s) => {
+    const supDue = calcSupplierDue(s.id, suppliers, purchases, supplierPayments, returns);
+    return {
+      id: s.id,
+      name: s.name,
+      sub: s.phone || undefined,
+      meta: supDue > 0 ? `${T('বকেয়া', 'Due')} ${money(supDue)}` : T('পুরাতন', 'Existing'),
+      tone: supDue > 0 ? 'danger' : 'success',
+    };
+  });
 
   const [lines, setLines] = useState<DraftLine[]>(() => {
     if (existing?.lines?.length) {
@@ -110,12 +124,25 @@ export function PurchaseModal({
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const typedSup = newSupplierName.trim();
+    const exactMatch = typedSup
+      ? suppliers.find((s) => s.name.trim().toLowerCase() === typedSup.toLowerCase())
+      : undefined;
+    const resolvedSupplierId = exactMatch
+      ? exactMatch.id
+      : supplierId && supplierId !== '__new__' && suppliers.find((s) => s.id === supplierId)?.name.trim().toLowerCase() === typedSup.toLowerCase()
+      ? supplierId
+      : '__new__';
+    if (resolvedSupplierId === '__new__' && !typedSup) {
+      toast(T('সাপ্লায়ারের নাম লিখুন বা বাছাই করুন', 'Enter or select a supplier name'));
+      return;
+    }
     setSaving(true);
     try {
       if (existing) {
         await updatePurchase(existing, {
-          supplierId,
-          newSupplierName,
+          supplierId: resolvedSupplierId,
+          newSupplierName: typedSup,
           date,
           extra: num(extra),
           discount: num(discount),
@@ -125,8 +152,8 @@ export function PurchaseModal({
         toast(T('ইনভয়েস আপডেট হয়েছে', 'Invoice updated'));
       } else {
         await createPurchase({
-          supplierId,
-          newSupplierName,
+          supplierId: resolvedSupplierId,
+          newSupplierName: typedSup,
           date,
           extra: num(extra),
           discount: num(discount),
@@ -165,20 +192,23 @@ export function PurchaseModal({
       <form onSubmit={submit}>
         <div className="form-grid">
           <div className="field-wrap">
-            <label>{T('সাপ্লায়ার', 'Supplier')}</label>
-            <select className="field" value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-              <option value="__new__">{T('+ নতুন সাপ্লায়ার যোগ', '+ Add new supplier')}</option>
-            </select>
+            <label>{T('সাপ্লায়ার', 'Supplier')} *</label>
+            <NameAutocomplete
+              required
+              value={newSupplierName}
+              options={supplierOptions}
+              placeholder={T('নতুন নাম লিখুন বা পুরাতন বাছাই করুন', 'Type new or pick existing')}
+              newHintLabel={T('নতুন সাপ্লায়ার হিসেবে যোগ হবে:', 'Will add as new supplier:')}
+              onChange={(val) => {
+                setNewSupplierName(val);
+                const exact = suppliers.find((s) => s.name.trim().toLowerCase() === val.trim().toLowerCase());
+                setSupplierId(exact ? exact.id : '__new__');
+              }}
+              onSelectOption={(opt) => {
+                if (opt.id) setSupplierId(opt.id);
+              }}
+            />
           </div>
-          {supplierId === '__new__' ? (
-            <div className="field-wrap">
-              <label>{T('নতুন সাপ্লায়ারের নাম', 'New supplier name')} *</label>
-              <input className="field" value={newSupplierName} onChange={(e) => setNewSupplierName(e.target.value)} required />
-            </div>
-          ) : null}
           <div className="field-wrap">
             <label>{T('তারিখ', 'Date')} *</label>
             <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
@@ -282,7 +312,7 @@ export function PurchaseModal({
 }
 
 export function PurchasesPage() {
-  const { T, lang, purchases, suppliers, deletePurchase, toast } = useApp();
+  const { T, lang, purchases, suppliers, isOwner, deletePurchase, toast } = useApp();
   const [showNew, setShowNew] = useState(false);
   const [detail, setDetail] = useState<Purchase | null>(null);
   const [editing, setEditing] = useState<Purchase | null>(null);
@@ -291,6 +321,7 @@ export function PurchasesPage() {
   const totalDue = purchases.reduce((a, x) => a + num(x.total) - num(x.paid), 0);
 
   const handleDelete = async (p: Purchase) => {
+    if (!isOwner) return;
     if (!window.confirm(T(`ইনভয়েস ${p.invoice} ডিলিট করবেন?`, `Delete invoice ${p.invoice}?`))) return;
     try {
       await deletePurchase(p);
@@ -382,9 +413,11 @@ export function PurchasesPage() {
             >
               {T('ইনভয়েস এডিট', 'Edit invoice')}
             </button>
-            <button type="button" className="btn danger" onClick={() => void handleDelete(detail)}>
-              {T('ইনভয়েস ডিলিট', 'Delete invoice')}
-            </button>
+            {isOwner ? (
+              <button type="button" className="btn danger" onClick={() => void handleDelete(detail)}>
+                {T('ইনভয়েস ডিলিট', 'Delete invoice')}
+              </button>
+            ) : null}
           </div>
           <div className="modal-foot">
             <button type="button" className="btn secondary" onClick={() => setDetail(null)}>{T('বন্ধ করুন', 'Close')}</button>

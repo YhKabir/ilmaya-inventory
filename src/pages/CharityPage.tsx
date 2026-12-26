@@ -31,6 +31,10 @@ export function CharityPage() {
   } = useApp();
 
   const [donatingMonth, setDonatingMonth] = useState<string | null>(null);
+  const [activeMonth, setActiveMonth] = useState<string | null>(null);
+  const [charityInput, setCharityInput] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const canRecord = isOwner || hasPerm('expenses');
 
   const monthlySummaries = buildMonthlySummaries({ purchases, sales, returns, expenses });
@@ -41,19 +45,15 @@ export function CharityPage() {
   const totalRemaining = monthlySummaries.reduce((a, m) => a + (m.charityDone ? 0 : m.charityRemaining), 0);
   const pendingCount = monthlySummaries.filter((m) => m.charityTarget > 0 && !m.charityDone).length;
 
-  const handleMarkPaid = async (row: MonthlySummary) => {
+  const handleMarkPaid = async (e: React.FormEvent, row: MonthlySummary) => {
+    e.preventDefault();
     const label = monthLabel(row.month, lang);
-    const amt = row.charityRemaining;
-    if (
-      !window.confirm(
-        T(
-          `${label} মাসের লাভের ১০% দান হিসেবে ${wholeMoney(amt)} খরচের খাতায় যোগ করবেন?`,
-          `Record ${wholeMoney(amt)} as 10% charity expense for ${label}?`
-        )
-      )
-    ) {
+    const amt = num(charityInput);
+    if (amt <= 0) {
+      toast(T('সঠিক দানের পরিমাণ লিখুন', 'Enter a valid donation amount'));
       return;
     }
+    const afterRemaining = Math.max(0, Math.round(row.charityRemaining - amt));
     setDonatingMonth(row.month);
     try {
       await addExpense({
@@ -62,11 +62,18 @@ export function CharityPage() {
         amount: amt,
         note: `${label} মাসের লাভের ১০% দান ${charityTag(row.month)}`,
       });
+      setActiveMonth(null);
+      setCharityInput('');
       toast(
-        T(
-          `${label}-এর দান (${wholeMoney(amt)}) খরচের খাতায় যুক্ত হয়েছে`,
-          `Charity (${wholeMoney(amt)}) added to expenses for ${label}`
-        )
+        afterRemaining > 0
+          ? T(
+              `${label}-এর দান (${wholeMoney(amt)}) যুক্ত হয়েছে · বাকি ${wholeMoney(afterRemaining)}`,
+              `Donated ${wholeMoney(amt)} for ${label} · ${wholeMoney(afterRemaining)} remaining`
+            )
+          : T(
+              `${label}-এর সম্পূর্ণ দান (${wholeMoney(amt)}) সম্পন্ন হয়েছে`,
+              `Full charity (${wholeMoney(amt)}) completed for ${label}`
+            )
       );
     } catch (err) {
       toast((err as Error).message);
@@ -75,13 +82,21 @@ export function CharityPage() {
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!window.confirm(T('এই দানের রেকর্ড খরচের খাতা থেকে মুছবেন?', 'Delete this charity entry from expenses?'))) return;
+  const handleDelete = async (id: string, amount: number) => {
+    setDeletingId(id);
     try {
       await deleteExpense(id);
-      toast(T('রেকর্ড মুছে ফেলা হয়েছে', 'Record deleted'));
+      setConfirmDeleteId(null);
+      toast(
+        T(
+          `দানের রেকর্ড (${wholeMoney(amount)}) মুছে ফেলা হয়েছে — টাকা ক্যাশে ফেরত যুক্ত হয়েছে`,
+          `Donation (${wholeMoney(amount)}) deleted — amount returned to cash`
+        )
+      );
     } catch (err) {
       toast((err as Error).message);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -155,71 +170,128 @@ export function CharityPage() {
           </div>
         ) : (
           <div className="flex flex-col divide-y divide-[#650b2c]/12">
-            {monthlySummaries.map((m) => (
-              <div key={m.month} className="py-3 first:pt-1 last:pb-1">
-                {/* Line 1: Month + 10% target / status */}
-                <div className="flex items-baseline justify-between gap-2">
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                    <b className="text-[15px] text-[#30232a]">{monthLabel(m.month, lang)}</b>
-                    <span className="text-[12px] text-[#897b7e] whitespace-nowrap">
-                      {T('লাভ:', 'Profit:')}{' '}
-                      <b className={m.profitBeforeCharity >= 0 ? 'text-[#52794b]' : 'text-[#b33b4c]'}>
-                        {money(m.profitBeforeCharity)}
+            {monthlySummaries.map((m) => {
+              const isEditing = activeMonth === m.month;
+              const typedAmt = num(charityInput);
+              const previewRemaining = Math.max(0, Math.round(m.charityRemaining - typedAmt));
+              return (
+                <div key={m.month} className="py-3 first:pt-1 last:pb-1">
+                  {/* Line 1: Month + 10% target / status */}
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                      <b className="text-[15px] text-[#30232a]">{monthLabel(m.month, lang)}</b>
+                      <span className="text-[12px] text-[#897b7e] whitespace-nowrap">
+                        {T('লাভ:', 'Profit:')}{' '}
+                        <b className={m.profitBeforeCharity >= 0 ? 'text-[#52794b]' : 'text-[#b33b4c]'}>
+                          {money(m.profitBeforeCharity)}
+                        </b>
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0 whitespace-nowrap">
+                      <b className="text-[15px] text-[#650b2c]">
+                        {m.charityTarget > 0 ? wholeMoney(m.charityTarget) : '৳0'}
                       </b>
-                    </span>
-                  </div>
-                  <div className="text-right shrink-0 whitespace-nowrap">
-                    <b className="text-[15px] text-[#650b2c]">
-                      {m.charityTarget > 0 ? wholeMoney(m.charityTarget) : '৳0'}
-                    </b>
-                    <span
-                      className={`ml-1.5 text-[11.5px] font-semibold ${
-                        m.charityTarget <= 0
-                          ? 'text-[#897b7e]'
+                      <span
+                        className={`ml-1.5 text-[11.5px] font-semibold ${
+                          m.charityTarget <= 0
+                            ? 'text-[#897b7e]'
+                            : m.charityDone
+                            ? 'text-[#52794b]'
+                            : 'text-[#b33b4c]'
+                        }`}
+                      >
+                        {m.charityTarget <= 0
+                          ? T('লাভ নেই', 'No profit')
                           : m.charityDone
-                          ? 'text-[#52794b]'
-                          : 'text-[#b33b4c]'
-                      }`}
-                    >
-                      {m.charityTarget <= 0
-                        ? T('লাভ নেই', 'No profit')
-                        : m.charityDone
-                        ? T('সম্পন্ন', 'Donated')
-                        : T(`বাকি ${wholeMoney(m.charityRemaining)}`, `Due ${wholeMoney(m.charityRemaining)}`)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Line 2: Compact month metrics + Mark donated button */}
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#897b7e]">
-                    <span>
-                      {T('ক্রয়:', 'Buy:')} <b className="text-[#30232a]">{money(m.purchases)}</b> ({m.purchasedQty})
-                    </span>
-                    <span>
-                      {T('বিক্রয়:', 'Sell:')} <b className="text-[#650b2c]">{money(m.netSales)}</b> ({m.soldQty})
-                    </span>
-                    <span>
-                      {T('খরচ:', 'Exp:')} <b className="text-[#b33b4c]">{money(m.operatingExpenses)}</b>
-                    </span>
+                          ? T('সম্পন্ন', 'Donated')
+                          : T(`বাকি ${wholeMoney(m.charityRemaining)}`, `Due ${wholeMoney(m.charityRemaining)}`)}
+                      </span>
+                    </div>
                   </div>
 
-                  {m.charityTarget > 0 && !m.charityDone && canRecord ? (
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={donatingMonth === m.month}
-                      style={{ minHeight: 28, padding: '2px 11px', fontSize: 12 }}
-                      onClick={() => void handleMarkPaid(m)}
+                  {/* Line 2: Compact month metrics + Mark donated button */}
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[#897b7e]">
+                      <span>
+                        {T('ক্রয়:', 'Buy:')} <b className="text-[#30232a]">{money(m.purchases)}</b> ({m.purchasedQty})
+                      </span>
+                      <span>
+                        {T('বিক্রয়:', 'Sell:')} <b className="text-[#650b2c]">{money(m.netSales)}</b> ({m.soldQty})
+                      </span>
+                      <span>
+                        {T('খরচ:', 'Exp:')} <b className="text-[#b33b4c]">{money(m.operatingExpenses)}</b>
+                      </span>
+                      {m.charityPaid > 0 ? (
+                        <span className="text-[#52794b]">
+                          {T('দেওয়া:', 'Paid:')} <b>{wholeMoney(m.charityPaid)}</b>
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {!isEditing && m.charityTarget > 0 && !m.charityDone && canRecord ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ minHeight: 28, padding: '2px 11px', fontSize: 12 }}
+                        onClick={() => {
+                          setActiveMonth(m.month);
+                          setCharityInput(String(m.charityRemaining));
+                        }}
+                      >
+                        {T('দান সম্পন্ন', 'Mark donated')}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {isEditing ? (
+                    <form
+                      onSubmit={(e) => void handleMarkPaid(e, m)}
+                      className="mt-2.5 rounded-lg border border-[#d8b66a] bg-[#f5e8c9]/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
                     >
-                      {donatingMonth === m.month
-                        ? T('যুক্ত হচ্ছে...', 'Saving...')
-                        : T('দান সম্পন্ন', 'Mark donated')}
-                    </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          className="field"
+                          type="number"
+                          min="1"
+                          step="1"
+                          required
+                          autoFocus
+                          value={charityInput}
+                          onChange={(e) => setCharityInput(e.target.value)}
+                          placeholder={T('কত টাকা দান?', 'Amount?')}
+                          style={{ width: 120, minHeight: 30, padding: '3px 8px', fontSize: 13 }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn"
+                          disabled={donatingMonth === m.month}
+                          style={{ minHeight: 30, padding: '3px 12px', fontSize: 12 }}
+                        >
+                          {donatingMonth === m.month ? T('সেভ হচ্ছে...', 'Saving...') : T('ওকে', 'OK')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ minHeight: 30, padding: '3px 10px', fontSize: 12 }}
+                          onClick={() => {
+                            setActiveMonth(null);
+                            setCharityInput('');
+                          }}
+                        >
+                          {T('বাতিল', 'Cancel')}
+                        </button>
+                      </div>
+                      <div className="text-[12px] text-[#30232a] whitespace-nowrap">
+                        {T('বাকি থাকবে:', 'Remaining:')}{' '}
+                        <b className={previewRemaining > 0 ? 'text-[#b33b4c]' : 'text-[#52794b]'}>
+                          {previewRemaining > 0 ? wholeMoney(previewRemaining) : T('৳0 (সম্পন্ন)', '৳0 (Done)')}
+                        </b>
+                      </div>
+                    </form>
                   ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -245,15 +317,37 @@ export function CharityPage() {
                   <b className="text-[14px] text-[#650b2c]">
                     {Number.isInteger(num(x.amount)) ? wholeMoney(x.amount) : money(x.amount)}
                   </b>
-                  {canRecord ? (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      title={T('মুছুন', 'Delete')}
-                      onClick={() => void handleDelete(x.id)}
-                    >
-                      ×
-                    </button>
+                  {isOwner ? (
+                    confirmDeleteId === x.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          className="btn danger"
+                          disabled={deletingId === x.id}
+                          style={{ minHeight: 26, padding: '2px 9px', fontSize: 11.5 }}
+                          onClick={() => void handleDelete(x.id, num(x.amount))}
+                        >
+                          {deletingId === x.id ? T('মুছছে...', '...') : T('মুছুন', 'Delete')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ minHeight: 26, padding: '2px 8px', fontSize: 11.5 }}
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          {T('না', 'No')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title={T('মুছুন', 'Delete')}
+                        onClick={() => setConfirmDeleteId(x.id)}
+                      >
+                        ×
+                      </button>
+                    )
                   ) : null}
                 </div>
               </div>
