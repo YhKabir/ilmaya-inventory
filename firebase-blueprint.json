@@ -60,6 +60,7 @@
         "category": { "type": "string", "maxLength": 120 },
         "stock": { "type": "number" },
         "avgCost": { "type": "number" },
+        "sellingPrice": { "type": "number" },
         "minStock": { "type": "number" },
         "active": { "type": "boolean" },
         "images": { "type": "array" },

@@ -97,6 +97,7 @@ export interface Product {
   category: string;
   stock: number;
   avgCost: number;
+  sellingPrice?: number;
   minStock: number;
   active: boolean;
   images: string[];

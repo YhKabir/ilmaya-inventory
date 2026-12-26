@@ -159,12 +159,13 @@ service cloud.firestore {
 
     function isValidProduct(data) {
       return data.keys().hasAll(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'createdBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'sellingPrice', 'minStock', 'active', 'images', 'variants', 'createdBy', 'createdAt', 'updatedAt']) &&
         isStr(data.name, 1, 200) &&
         isStr(data.code, 0, 80) &&
         isStr(data.category, 0, 120) &&
         isNum(data.stock, 0, 10000000) &&
         isNum(data.avgCost, 0, 100000000) &&
+        (!('sellingPrice' in data) || isNum(data.sellingPrice, 0, 100000000)) &&
         isNum(data.minStock, 0, 1000000) &&
         data.active is bool &&
         data.images is list && data.images.size() <= 4 &&
@@ -456,7 +457,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          (hasAnyPerm(['products', 'purchases']) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'minStock', 'active', 'images', 'variants', 'updatedAt'])) ||
+          (hasAnyPerm(['products', 'purchases']) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'category', 'stock', 'avgCost', 'sellingPrice', 'minStock', 'active', 'images', 'variants', 'updatedAt'])) ||
           (hasAnyPerm(['sales', 'returns']) && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'variants', 'updatedAt']))
         );
       allow delete: if isValidId(productId) && isOwner();

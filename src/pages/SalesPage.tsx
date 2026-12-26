@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../AppContext';
 import { DataTable, Modal, NameAutocomplete, PageHead, StatCard, type NameAutocompleteOption } from '../components/ui';
 import type { Sale } from '../types';
-import { dateFmt, findVariantRef, money, num, productStock, suggestedSellingPrice, today } from '../utils';
+import { dateFmt, findVariantRef, money, num, productStock, sellingPriceForProduct, today } from '../utils';
 
 interface DraftSaleItem {
   key: string;
@@ -35,11 +35,6 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
     ? initialVariantId
     : opts[0]?.value || '';
   const initialRef = initialVariantId ? findVariantRef(products, initialVariantId) : null;
-  const initialCost = initialRef
-    ? initialRef.variant
-      ? num(initialRef.variant.avgCost)
-      : num(initialRef.product.avgCost)
-    : 0;
   const initialAvail = initialRef
     ? Math.max(0, initialRef.variant ? num(initialRef.variant.stock) : num(initialRef.product.stock))
     : 0;
@@ -53,7 +48,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 
   const [pickerVid, setPickerVid] = useState(initialVid);
   const [pickerQty, setPickerQty] = useState(initialRef ? (initialAvail > 0 ? 1 : 0) : 1);
-  const [pickerPrice, setPickerPrice] = useState(initialRef ? suggestedSellingPrice(initialCost) : 0);
+  const [pickerPrice, setPickerPrice] = useState(initialRef ? sellingPriceForProduct(initialRef.product) : 0);
   const [pickerDisc, setPickerDisc] = useState(0);
   const [saving, setSaving] = useState(false);
   const [dueMode, setDueMode] = useState(false);
@@ -100,9 +95,8 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
     const vid = pickerVid || opts[0].value;
     setPickerVid(vid);
     const ref = findVariantRef(products, vid);
-    const cost = ref ? (ref.variant ? num(ref.variant.avgCost) : num(ref.product.avgCost)) : 0;
     const avail = ref ? Math.max(0, (ref.variant ? num(ref.variant.stock) : num(ref.product.stock)) - reservedQty(vid)) : 0;
-    setPickerPrice(suggestedSellingPrice(cost));
+    setPickerPrice(ref ? sellingPriceForProduct(ref.product) : 0);
     setPickerQty(avail > 0 ? 1 : 0);
     setPickerDisc(0);
     setPickerOpen(true);
@@ -111,9 +105,8 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
   const syncPickerVid = (vid: string) => {
     setPickerVid(vid);
     const ref = findVariantRef(products, vid);
-    const cost = ref ? (ref.variant ? num(ref.variant.avgCost) : num(ref.product.avgCost)) : 0;
     const avail = ref ? Math.max(0, (ref.variant ? num(ref.variant.stock) : num(ref.product.stock)) - reservedQty(vid)) : 0;
-    setPickerPrice(suggestedSellingPrice(cost));
+    setPickerPrice(ref ? sellingPriceForProduct(ref.product) : 0);
     setPickerQty(avail > 0 ? 1 : 0);
     setPickerDisc(0);
   };

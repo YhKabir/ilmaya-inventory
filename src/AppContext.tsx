@@ -92,6 +92,7 @@ interface AppContextValue {
     category: string;
     stock: number;
     avgCost: number;
+    sellingPrice?: number;
     minStock: number;
     images: string[];
     variants: ProductVariant[];
@@ -201,6 +202,7 @@ function buildCatalogPayload(p: {
   category: string;
   stock: number;
   avgCost: number;
+  sellingPrice?: number;
   active: boolean;
   images: string[];
   variants: ProductVariant[];
@@ -208,7 +210,7 @@ function buildCatalogPayload(p: {
 }) {
   const vars = p.variants || [];
   const totalStock = vars.length ? vars.reduce((a, v) => a + num(v.stock), 0) : num(p.stock);
-  const sellingPrice = sellingPriceForProduct({ avgCost: p.avgCost, variants: vars });
+  const sellingPrice = sellingPriceForProduct({ avgCost: p.avgCost, variants: vars, sellingPrice: p.sellingPrice });
   const colors = [...new Set(vars.map((v) => v.color).filter(Boolean))].join(', ').slice(0, 300);
   const sizes = [...new Set(vars.map((v) => v.size).filter(Boolean))].join(', ').slice(0, 200);
   return {
@@ -627,6 +629,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               category: String(x.category || ''),
               stock: num(x.stock),
               avgCost: num(x.avgCost),
+              sellingPrice: num(x.sellingPrice),
               minStock: num(x.minStock ?? 2),
               active: x.active !== false,
               images: Array.isArray(x.images) ? x.images.map(String) : [],
@@ -969,6 +972,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, [authReady, firebaseUser, allowedModules.length]);
 
+  // Keep catalogProducts.sellingPrice in sync with products (fixes legacy unrounded catalog prices)
+  const syncedCatalogPricesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !hasPerm('products')) return;
+    if (!products.length || !catalogProducts.length) return;
+    const catById = new Map(catalogProducts.map((c) => [c.id, c]));
+    const updates: Array<{ id: string; price: number; key: string }> = [];
+    for (const p of products) {
+      if (!p.active) continue;
+      const cat = catById.get(p.id);
+      if (!cat) continue;
+      const expected = sellingPriceForProduct(p);
+      if (Math.abs(num(cat.sellingPrice) - expected) > 0.005) {
+        const key = `${p.id}:${expected}`;
+        if (!syncedCatalogPricesRef.current.has(key)) {
+          syncedCatalogPricesRef.current.add(key);
+          updates.push({ id: p.id, price: expected, key });
+        }
+      }
+    }
+    if (!updates.length) return;
+    const batch = writeBatch(db);
+    updates.forEach((u) => {
+      batch.update(doc(db, 'catalogProducts', u.id), {
+        sellingPrice: u.price,
+        updatedAt: serverTimestamp(),
+      });
+    });
+    batch.commit().catch((err) => {
+      console.warn('Catalog price sync skipped:', err);
+      updates.forEach((u) => syncedCatalogPricesRef.current.delete(u.key));
+    });
+  }, [authReady, firebaseUser, hasPerm, products, catalogProducts]);
+
   const requireUid = () => {
     if (!firebaseUser) throw new Error(T('আগে লগিন করুন', 'Please sign in first'));
     return firebaseUser.uid;
@@ -1035,6 +1072,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const prodRef = doc(db, 'products', id);
     const catRef = doc(db, 'catalogProducts', id);
 
+    const sellingPrice = num(input.sellingPrice);
+    const catalogSellingPrice = sellingPriceForProduct({ avgCost, variants: vars, sellingPrice });
+
     if (input.id) {
       batch.update(prodRef, {
         name: input.name.trim().slice(0, 200),
@@ -1042,6 +1082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         category: input.category.trim().slice(0, 120),
         stock: totalStock,
         avgCost,
+        sellingPrice,
         minStock: Math.floor(num(input.minStock)),
         active: input.active !== false,
         images,
@@ -1051,7 +1092,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       batch.update(catRef, {
         name: input.name.trim().slice(0, 200),
         category: input.category.trim().slice(0, 120),
-        sellingPrice: sellingPriceForProduct({ avgCost, variants: vars }),
+        sellingPrice: catalogSellingPrice,
         inStock: totalStock > 0,
         colors: [...new Set(vars.map((v) => v.color).filter(Boolean))].join(', ').slice(0, 300),
         sizes: [...new Set(vars.map((v) => v.size).filter(Boolean))].join(', ').slice(0, 200),
@@ -1066,6 +1107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         category: input.category.trim().slice(0, 120),
         stock: totalStock,
         avgCost,
+        sellingPrice,
         minStock: Math.floor(num(input.minStock)),
         active: true,
         images,
@@ -1081,6 +1123,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: input.category.trim(),
           stock: totalStock,
           avgCost,
+          sellingPrice,
           active: true,
           images,
           variants: vars,
@@ -2488,6 +2531,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         category: String(p.category || '').slice(0, 120),
         stock: num(p.stock),
         avgCost: num(p.avgCost),
+        sellingPrice: num(p.sellingPrice),
         minStock: num(p.minStock ?? 2),
         active: p.active !== false,
         images: Array.isArray(p.images) ? p.images.slice(0, 4) : [],
@@ -2503,6 +2547,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           category: String(p.category || ''),
           stock: num(p.stock),
           avgCost: num(p.avgCost),
+          sellingPrice: num(p.sellingPrice),
           active: p.active !== false,
           images: Array.isArray(p.images) ? p.images.slice(0, 4) : [],
           variants: Array.isArray(p.variants) ? p.variants.slice(0, 50) : [],

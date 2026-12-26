@@ -70,7 +70,9 @@ export function suggestedSellingPrice(cost: number): number {
   return Math.round(raw / step) * step;
 }
 
-export function sellingPriceForProduct(p: Pick<Product, 'avgCost' | 'variants'>): number {
+export function sellingPriceForProduct(p: Pick<Product, 'avgCost' | 'variants' | 'sellingPrice'>): number {
+  const manual = num(p.sellingPrice);
+  if (manual > 0) return manual;
   return suggestedSellingPrice(productAvgCost(p));
 }
 

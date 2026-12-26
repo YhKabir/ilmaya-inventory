@@ -6,7 +6,8 @@ import type { Product, ProductVariant } from '../types';
 import { compressImageToDataUrl, makeId, money, num, productAvgCost, productMinStock, productStock, sellingPriceForProduct } from '../utils';
 
 export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) => void }) {
-  const { T, products, isOwner, hasPerm, saveProduct, deleteOrDeactivateProduct, toast } = useApp();
+  const { T, products, isOwner, currentProfile, hasPerm, saveProduct, deleteOrDeactivateProduct, toast } = useApp();
+  const canSeeCost = isOwner || currentProfile?.role === 'Manager';
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'low' | 'inactive'>('all');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
@@ -92,7 +93,9 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) 
           {visible.map((p) => {
             const stock = productStock(p);
             const minSt = productMinStock(p);
+            const avgCost = productAvgCost(p);
             const selling = sellingPriceForProduct(p);
+            const unitProfit = selling - avgCost;
             const img = p.images?.[0] || '';
             const low = stock <= minSt || (p.variants || []).some((v) => num(v.stock) <= num(v.minStock));
             const sellTarget = p.variants?.length
@@ -118,7 +121,21 @@ export function ProductsPage({ onOpenSale }: { onOpenSale: (variantId?: string) 
                       <small>{T('সেলিং প্রাইস', 'Selling price')}</small>
                       <strong>{money(selling)}</strong>
                     </div>
+                    {canSeeCost ? (
+                      <div>
+                        <small>{T('ল্যান্ডেড কস্ট', 'Landed cost')}</small>
+                        <strong style={{ color: '#30232a', fontSize: 15 }}>{money(avgCost)}</strong>
+                      </div>
+                    ) : null}
                   </div>
+                  {canSeeCost && avgCost > 0 ? (
+                    <div className="flex items-center justify-between text-[11.5px] mb-1.5 px-0.5 text-[#897b7e]">
+                      <span>{T('প্রতি পিস লাভ', 'Profit / pc')}</span>
+                      <b className={unitProfit >= 0 ? 'text-[#52794b]' : 'text-[#b33b4c]'}>
+                        {money(unitProfit)}
+                      </b>
+                    </div>
+                  ) : null}
                   <div className={`product-card-stock ${low ? 'low' : ''}`}>
                     <span>{T('বর্তমান স্টক', 'Current stock')}</span>
                     <b>
@@ -185,6 +202,7 @@ function ProductFormModal({
     category: string;
     stock: number;
     avgCost: number;
+    sellingPrice?: number;
     minStock: number;
     images: string[];
     variants: ProductVariant[];
@@ -198,6 +216,7 @@ function ProductFormModal({
   const [category, setCategory] = useState(existing?.category || 'Three Piece');
   const [stock, setStock] = useState(existing ? productStock(existing) : 0);
   const [avgCost, setAvgCost] = useState(existing ? productAvgCost(existing) : 0);
+  const [sellingPrice, setSellingPrice] = useState(existing ? sellingPriceForProduct(existing) : 0);
   const [minStock, setMinStock] = useState(existing ? productMinStock(existing) : 2);
   const [active, setActive] = useState(existing ? existing.active !== false : true);
   const [images, setImages] = useState<string[]>(existing?.images || []);
@@ -260,6 +279,7 @@ function ProductFormModal({
         category,
         stock: num(stock),
         avgCost: num(avgCost),
+        sellingPrice: num(sellingPrice),
         minStock: num(minStock),
         images,
         variants: variants.map((v) => ({
@@ -301,7 +321,24 @@ function ProductFormModal({
             <input className="field" type="number" min="0" step="1" value={stock} onChange={(e) => setStock(num(e.target.value))} />
           </div>
           <div className="field-wrap">
-            <label>{T('গড় ক্রয়মূল্য (ঐচ্ছিক)', 'Avg cost (optional)')}</label>
+            <label>{T('সেলিং প্রাইস (৳)', 'Selling price (৳)')}</label>
+            <input
+              className="field"
+              type="number"
+              min="0"
+              step="1"
+              value={sellingPrice}
+              onChange={(e) => setSellingPrice(num(e.target.value))}
+              placeholder={T('যেমন: ৬৫০', 'e.g. 650')}
+            />
+            {num(avgCost) > 0 && num(sellingPrice) > 0 ? (
+              <small className="mini" style={{ color: num(sellingPrice) >= num(avgCost) ? '#52794b' : '#b33b4c' }}>
+                {T('প্রতি পিস লাভ', 'Profit / pc')}: {money(num(sellingPrice) - num(avgCost))}
+              </small>
+            ) : null}
+          </div>
+          <div className="field-wrap">
+            <label>{T('গড় ক্রয়মূল্য / ল্যান্ডেড কস্ট (ঐচ্ছিক)', 'Avg landed cost (optional)')}</label>
             <input className="field" type="number" min="0" step="0.01" value={avgCost} onChange={(e) => setAvgCost(num(e.target.value))} />
           </div>
           <div className="field-wrap">
