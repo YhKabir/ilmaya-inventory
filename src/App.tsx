@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Settings,
   Menu,
-  Wallet,
+  UserRound,
   HandCoins,
   HeartHandshake,
 } from 'lucide-react';
@@ -141,7 +141,7 @@ function Shell() {
 
   const pageTitle = isStaff
     ? page === 'dues'
-      ? T('বাকি কাস্টমার ও ক্যাশ', 'Customer Dues & Cash')
+      ? T('কাস্টমার ও বাকি', 'Customers & Dues')
       : page === 'loans'
       ? T('ঋণ ও পরিশোধ', 'Loans & Repayments')
       : page === 'charity'
@@ -237,8 +237,8 @@ function Shell() {
                       className={`nav ${page === 'dues' ? 'active' : ''}`}
                       onClick={() => go('dues')}
                     >
-                      <i><Wallet size={17} /></i>
-                      <span>{T('বাকি', 'Dues')}</span>
+                      <i><UserRound size={17} /></i>
+                      <span>{T('কাস্টমার', 'Customers')}</span>
                     </button>
                   ) : null}
                   {k === 'expenses' && canLoans ? (
@@ -269,8 +269,8 @@ function Shell() {
                   className={`nav ${page === 'dues' ? 'active' : ''}`}
                   onClick={() => go('dues')}
                 >
-                  <i><Wallet size={17} /></i>
-                  <span>{T('বাকি', 'Dues')}</span>
+                  <i><UserRound size={17} /></i>
+                  <span>{T('কাস্টমার', 'Customers')}</span>
                 </button>
               ) : null}
               {!hasPerm('expenses') && canLoans ? (

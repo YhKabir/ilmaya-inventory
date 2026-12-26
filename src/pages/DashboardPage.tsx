@@ -110,9 +110,29 @@ export function DashboardPage({
     !suppliers.some((s) => s.id === 'sup_shafiq_cloth');
   const [importing, setImporting] = React.useState(false);
   const [donatingMonth, setDonatingMonth] = React.useState<string | null>(null);
+  const [selectedMonth, setSelectedMonth] = React.useState<string>('all');
 
   const isAdminOrManager = isOwner || currentProfile?.role === 'Manager';
   const monthlySummaries = buildMonthlySummaries({ purchases, sales, returns, expenses });
+  const activeFilter =
+    selectedMonth === 'all' || monthlySummaries.some((m) => m.month === selectedMonth)
+      ? selectedMonth
+      : 'all';
+  const isAll = activeFilter === 'all';
+  const activeSummary = !isAll ? monthlySummaries.find((m) => m.month === activeFilter) || null : null;
+  const scopeLabel = isAll ? T('সব মাস', 'All months') : monthLabel(activeFilter, lang);
+
+  const viewPurchases = isAll ? totalPurchases : activeSummary?.purchases || 0;
+  const viewPurchasedQty = isAll ? totalPurchasedQty : activeSummary?.purchasedQty || 0;
+  const viewNetSales = isAll ? netSales : activeSummary?.netSales || 0;
+  const viewSoldQty = isAll ? totalSoldQty : activeSummary?.soldQty || 0;
+  const viewCogs = isAll ? cogs : activeSummary?.cogs || 0;
+  const viewGross = viewNetSales - viewCogs;
+  const viewExpenses = isAll
+    ? totalExpenses
+    : (activeSummary?.operatingExpenses || 0) + (activeSummary?.charityPaid || 0);
+  const viewNetProfit = viewGross - viewExpenses;
+  const viewPieceDiff = viewPurchasedQty - viewSoldQty;
   const pendingCharity = isAdminOrManager
     ? monthlySummaries.filter((m) => m.charityTarget > 0 && !m.charityDone)
     : [];
@@ -190,6 +210,7 @@ export function DashboardPage({
     ...purchases.map((x) => ({ id: x.id, kind: 'purchase' as const, date: x.date, ref: x.invoice, amount: x.total })),
     ...returns.map((x) => ({ id: x.id, kind: 'return' as const, date: x.date, ref: x.ref, amount: x.amount })),
   ]
+    .filter((x) => isAll || String(x.date || '').slice(0, 7) === activeFilter)
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 7);
 
@@ -199,7 +220,24 @@ export function DashboardPage({
     <div>
       <PageHead
         title={`Welcome to ILMAYA! ${displayName}`.trim()}
-        sub={T('আপনার ব্যবসার সার্বিক অবস্থা', 'Your business overview')}
+        sub={isAll ? T('আপনার ব্যবসার সার্বিক অবস্থা', 'Your business overview') : T(`${scopeLabel} মাসের হিসাব`, `${scopeLabel} overview`)}
+        action={
+          monthlySummaries.length > 0 ? (
+            <select
+              className="field"
+              value={activeFilter}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              style={{ width: 'auto', minWidth: 148, minHeight: 38, fontWeight: 600 }}
+            >
+              <option value="all">{T('সব মাস (মোট)', 'All months')}</option>
+              {monthlySummaries.map((m) => (
+                <option key={m.month} value={m.month}>
+                  {monthLabel(m.month, lang)}
+                </option>
+              ))}
+            </select>
+          ) : undefined
+        }
       />
 
       {pendingCharity.length > 0 ? (
@@ -292,31 +330,23 @@ export function DashboardPage({
         </div>
       ) : null}
 
-      <div className="panel" style={{ padding: '14px 16px' }}>
-        <h3 style={{ margin: '0 0 10px', fontSize: 14 }}>
-          {T('পণ্য পিস হিসাব (শুরু থেকে এখন পর্যন্ত)', 'Piece summary (all time)')}
-        </h3>
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
-            <div className="text-[11px] text-[#6d4e5a]">{T('মোট আনা', 'Brought in')}</div>
-            <div className="mt-0.5 text-[17px] font-bold text-[#3a071b]">{totalPurchasedQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
-          </div>
-          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
-            <div className="text-[11px] text-[#6d4e5a]">{T('মোট সেল', 'Sold')}</div>
-            <div className="mt-0.5 text-[17px] font-bold text-[#650b2c]">{totalSoldQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
-          </div>
-          <div className="rounded-xl bg-[#fff8f0] border border-[#d8b66a]/60 px-2 py-2.5">
-            <div className="text-[11px] text-[#6d4e5a]">{T('বাকি আছে', 'Remaining')}</div>
-            <div className="mt-0.5 text-[17px] font-bold text-[#2e7d32]">{totalStockUnits} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span></div>
-          </div>
-        </div>
-      </div>
-
       <div className="stats">
-        <StatCard label={T('মোট ক্রয়', 'Total purchases')} value={money(totalPurchases)} note={T('সকল ক্রয় ইনভয়েস', 'All purchase invoices')} />
-        <StatCard label={T('মোট বিক্রয়', 'Net sales')} value={money(netSales)} note={T('রিটার্ন বাদে', 'After returns')} />
+        <StatCard
+          label={T('মোট ক্রয়', 'Total purchases')}
+          value={money(viewPurchases)}
+          note={isAll ? T(`${viewPurchasedQty} পিস · সকল ইনভয়েস`, `${viewPurchasedQty} pcs · All invoices`) : T(`${viewPurchasedQty} পিস · ${scopeLabel}`, `${viewPurchasedQty} pcs · ${scopeLabel}`)}
+        />
+        <StatCard
+          label={T('মোট বিক্রয়', 'Net sales')}
+          value={money(viewNetSales)}
+          note={isAll ? T(`${viewSoldQty} পিস · রিটার্ন বাদে`, `${viewSoldQty} pcs · After returns`) : T(`${viewSoldQty} পিস · ${scopeLabel}`, `${viewSoldQty} pcs · ${scopeLabel}`)}
+        />
         <StatCard label={T('বর্তমান স্টকের মূল্য', 'Current stock value')} value={money(totalStockVal)} note="Weighted average cost" />
-        <StatCard label={T('নেট লাভ', 'Net profit')} value={money(gross - totalExpenses)} note="Gross profit − expenses" />
+        <StatCard
+          label={T('নেট লাভ', 'Net profit')}
+          value={money(viewNetProfit)}
+          note={isAll ? 'Gross profit − expenses' : scopeLabel}
+        />
       </div>
 
       <div className="stats">
@@ -328,10 +358,130 @@ export function DashboardPage({
 
       <div className="stats">
         <StatCard label={T('মোট স্টক ইউনিট', 'Stock units')} value={totalStockUnits} note={T('সব পণ্য ও ভ্যারিয়েন্ট', 'All products & variants')} />
-        <StatCard label={T('গ্রস লাভ', 'Gross profit')} value={money(gross)} />
-        <StatCard label={T('পরিচালন খরচ', 'Operating expenses')} value={money(totalExpenses)} />
+        <StatCard label={T('গ্রস লাভ', 'Gross profit')} value={money(viewGross)} note={scopeLabel} />
+        <StatCard label={T('পরিচালন খরচ', 'Operating expenses')} value={money(viewExpenses)} note={scopeLabel} />
         <StatCard label={T('শুরুর পুঁজি', 'Opening capital')} value={money(initialCapital)} />
       </div>
+
+      <div className="panel" style={{ padding: '14px 16px' }}>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <h3 style={{ margin: 0, fontSize: 14 }}>
+            {isAll
+              ? T('পণ্য পিস হিসাব', 'Piece summary')
+              : T(`পণ্য পিস হিসাব — ${scopeLabel}`, `Piece summary — ${scopeLabel}`)}
+          </h3>
+          {!isAll ? (
+            <button
+              type="button"
+              className="text-link"
+              style={{ fontSize: 12 }}
+              onClick={() => setSelectedMonth('all')}
+            >
+              {T('সব মাস দেখুন', 'Show all months')}
+            </button>
+          ) : null}
+        </div>
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('মোট আনা', 'Brought in')}</div>
+            <div className="mt-0.5 text-[17px] font-bold text-[#3a071b]">
+              {viewPurchasedQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#897b7e]">{money(viewPurchases)}</div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#650b2c]/12 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">{T('মোট সেল', 'Sold')}</div>
+            <div className="mt-0.5 text-[17px] font-bold text-[#650b2c]">
+              {viewSoldQty} <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#897b7e]">{money(viewNetSales)}</div>
+          </div>
+          <div className="rounded-xl bg-[#fff8f0] border border-[#d8b66a]/60 px-2 py-2.5">
+            <div className="text-[11px] text-[#6d4e5a]">
+              {isAll ? T('বাকি আছে', 'Remaining') : T('আনা − সেল', 'In − Sold')}
+            </div>
+            <div className={`mt-0.5 text-[17px] font-bold ${!isAll && viewPieceDiff < 0 ? 'text-[#b33b4c]' : 'text-[#2e7d32]'}`}>
+              {isAll ? totalStockUnits : `${viewPieceDiff >= 0 ? '+' : ''}${viewPieceDiff}`}{' '}
+              <span className="text-[12px] font-medium">{T('পিস', 'pcs')}</span>
+            </div>
+            <div className="mt-0.5 text-[11px] text-[#897b7e]">
+              {isAll ? money(totalStockVal) : T(`স্টক: ${totalStockUnits} পিস`, `Stock: ${totalStockUnits}`)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {monthlySummaries.length > 0 ? (
+        <div className="panel" style={{ padding: '14px 16px' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 style={{ margin: 0, fontSize: 15 }}>
+              {T('প্রতি মাসের হিসাব', 'Monthly breakdown')}
+            </h3>
+            <span className="text-[12px] text-[#897b7e]">
+              {T('মাসে ক্লিক করে আলাদা হিসাব দেখুন', 'Tap a month to filter')}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {monthlySummaries.map((m) => {
+              const selected = activeFilter === m.month;
+              const mExpenses = m.operatingExpenses + m.charityPaid;
+              return (
+                <button
+                  key={m.month}
+                  type="button"
+                  onClick={() => setSelectedMonth(selected ? 'all' : m.month)}
+                  className={`text-left rounded-xl border p-3 transition cursor-pointer ${
+                    selected
+                      ? 'border-[#650b2c] bg-[#f5e8c9]/45 shadow-sm'
+                      : 'border-[#eadfe0] bg-[#fffdf9] hover:border-[#d8b66a]'
+                  }`}
+                >
+                  <div className="flex items-baseline justify-between gap-2 mb-2">
+                    <b className="text-[14.5px] text-[#650b2c]">{monthLabel(m.month, lang)}</b>
+                    <b className={`text-[13px] whitespace-nowrap ${m.netProfitAfterCharity >= 0 ? 'text-[#52794b]' : 'text-[#b33b4c]'}`}>
+                      {T('লাভ:', 'Profit:')} {money(m.netProfitAfterCharity)}
+                    </b>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[12.5px]">
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('পণ্য আনা', 'In')}</span>
+                      <b className="text-[#30232a] whitespace-nowrap">
+                        {m.purchasedQty} {T('পিস', 'pcs')}
+                      </b>
+                    </div>
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('বিক্রি', 'Sold')}</span>
+                      <b className="text-[#650b2c] whitespace-nowrap">
+                        {m.soldQty} {T('পিস', 'pcs')}
+                      </b>
+                    </div>
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('ক্রয় টাকা', 'Purchase')}</span>
+                      <b className="text-[#30232a] whitespace-nowrap">{money(m.purchases)}</b>
+                    </div>
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('বিক্রয় টাকা', 'Sales')}</span>
+                      <b className="text-[#650b2c] whitespace-nowrap">{money(m.netSales)}</b>
+                    </div>
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('খরচ', 'Expenses')}</span>
+                      <b className="text-[#b33b4c] whitespace-nowrap">{money(mExpenses)}</b>
+                    </div>
+                    <div className="flex justify-between gap-1.5">
+                      <span className="text-[#897b7e]">{T('১০% দান', '10% charity')}</span>
+                      <b className={`whitespace-nowrap ${m.charityDone ? 'text-[#52794b]' : 'text-[#b33b4c]'}`}>
+                        {wholeMoney(m.charityTarget)}
+                      </b>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid-2">
         <div className="panel">

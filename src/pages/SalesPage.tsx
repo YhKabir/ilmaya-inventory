@@ -16,7 +16,7 @@ interface DraftSaleItem {
 }
 
 export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; initialVariantId?: string }) {
-  const { T, products, createSale, toast } = useApp();
+  const { T, products, sales, customerDues, createSale, saveCustomerDue, toast } = useApp();
 
   const opts: Array<{ value: string; label: string }> = [];
   products
@@ -46,6 +46,7 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 
   const [date, setDate] = useState(today());
   const [customer, setCustomer] = useState('');
+  const [customerMenuOpen, setCustomerMenuOpen] = useState(false);
   const [items, setItems] = useState<DraftSaleItem[]>([]);
   const [overallDiscount, setOverallDiscount] = useState(0);
   const [showDiscBox, setShowDiscBox] = useState(false);
@@ -56,6 +57,34 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
   const [pickerPrice, setPickerPrice] = useState(initialRef ? suggestedSellingPrice(initialCost) : 0);
   const [pickerDisc, setPickerDisc] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [dueMode, setDueMode] = useState(false);
+  const [duePaidInput, setDuePaidInput] = useState('0');
+
+  const dueByCustomer = new Map<string, number>();
+  customerDues.forEach((d) => {
+    const name = (d.customer || '').trim();
+    if (!name) return;
+    const rem = Math.max(0, num(d.totalAmount) - num(d.paidAmount));
+    if (rem <= 0) return;
+    const key = name.toLowerCase();
+    dueByCustomer.set(key, (dueByCustomer.get(key) || 0) + rem);
+  });
+
+  const customerNameMap = new Map<string, string>();
+  [...sales.map((s) => (s.customer || '').trim()), ...customerDues.map((d) => (d.customer || '').trim())].forEach(
+    (name) => {
+      if (!name || name.includes('সামারি')) return;
+      const key = name.toLowerCase();
+      if (!customerNameMap.has(key)) customerNameMap.set(key, name);
+    }
+  );
+  const knownCustomers = [...customerNameMap.values()].sort((a, b) => a.localeCompare(b));
+  const customerQuery = customer.trim().toLowerCase();
+  const matchedCustomers = customerQuery
+    ? knownCustomers.filter((name) => name.toLowerCase().includes(customerQuery))
+    : knownCustomers;
+  const hasExactCustomerMatch =
+    Boolean(customerQuery) && knownCustomers.some((name) => name.toLowerCase() === customerQuery);
 
   const reservedQty = (vid: string) =>
     items.filter((it) => it.variantId === vid).reduce((a, it) => a + num(it.qty), 0);
@@ -131,27 +160,61 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
     ? Math.max(0, (pickerRef.variant ? num(pickerRef.variant.stock) : num(pickerRef.product.stock)) - reservedQty(pickerVid))
     : 0;
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const paidNow = Math.min(netTotal, Math.max(0, num(duePaidInput)));
+  const dueRemaining = Math.max(0, Number((netTotal - paidNow).toFixed(2)));
+
+  const completeSale = async (mode: 'paid' | 'due') => {
     if (!items.length) {
       toast(T('কমপক্ষে একটি পণ্য যোগ করুন', 'Add at least one product'));
       return;
     }
+    const custName = customer.trim();
+    if (mode === 'due') {
+      if (!custName) {
+        toast(T('বাকিতে বিক্রির জন্য ক্রেতার নাম লিখুন', 'Enter customer name for a due sale'));
+        return;
+      }
+      if (num(duePaidInput) > netTotal + 0.01) {
+        toast(T('পরিশোধিত টাকা মোট মূল্যের চেয়ে বেশি হতে পারে না', 'Paid amount cannot exceed total'));
+        return;
+      }
+    }
     setSaving(true);
     try {
-      await createSale({
+      const invoice = await createSale({
         date,
-        customer,
+        customer: custName,
         overallDiscount: num(overallDiscount),
         items,
       });
-      toast(T('বিক্রয় সংরক্ষণ হয়েছে', 'Sale saved successfully'));
+      if (mode === 'due' && dueRemaining > 0) {
+        await saveCustomerDue({
+          customer: custName,
+          phone: '',
+          date,
+          totalAmount: netTotal,
+          paidAmount: paidNow,
+          note: `${T('বিক্রয় ইনভয়েস', 'Sale invoice')} ${invoice}`,
+        });
+        toast(
+          paidNow > 0
+            ? T(`বিক্রয় ও বাকি (${money(dueRemaining)}) সংরক্ষিত হয়েছে`, `Sale saved with ${money(dueRemaining)} due`)
+            : T(`সম্পূর্ণ বাকি (${money(netTotal)}) হিসেবে সংরক্ষিত হয়েছে`, `Saved as full due (${money(netTotal)})`)
+        );
+      } else {
+        toast(T('বিক্রয় পরিশোধ হিসেবে সংরক্ষিত হয়েছে', 'Sale saved as paid'));
+      }
       onClose();
     } catch (err) {
       toast((err as Error).message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await completeSale(dueMode ? 'due' : 'paid');
   };
 
   return (
@@ -162,9 +225,60 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
             <label>{T('তারিখ', 'Date')} *</label>
             <input className="field" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
           </div>
-          <div className="field-wrap">
-            <label>{T('ক্রেতার নাম', 'Customer name')}</label>
-            <input className="field" value={customer} onChange={(e) => setCustomer(e.target.value)} />
+          <div className="field-wrap relative">
+            <label>{T('ক্রেতার নাম', 'Customer name')}{dueMode ? ' *' : ''}</label>
+            <input
+              className="field"
+              autoComplete="off"
+              value={customer}
+              onFocus={() => setCustomerMenuOpen(true)}
+              onBlur={() => setTimeout(() => setCustomerMenuOpen(false), 150)}
+              onChange={(e) => {
+                setCustomer(e.target.value);
+                setCustomerMenuOpen(true);
+              }}
+              placeholder={
+                dueMode
+                  ? T('কাস্টমারের নাম লিখুন বা বাছাই করুন', 'Type or pick customer name')
+                  : T('নতুন নাম লিখুন বা পুরাতন বাছাই করুন', 'Type new or pick existing')
+              }
+            />
+            {customerMenuOpen && (matchedCustomers.length > 0 || (customerQuery && !hasExactCustomerMatch)) ? (
+              <div className="absolute left-0 right-0 top-full z-20 mt-1 max-h-48 overflow-y-auto rounded-xl border border-[#d8b66a] bg-[#fffdf9] shadow-lg divide-y divide-[#eadfe0]">
+                {matchedCustomers.map((name) => {
+                  const due = dueByCustomer.get(name.toLowerCase()) || 0;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setCustomer(name);
+                        setCustomerMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[13.5px] text-[#30232a] hover:bg-[#f5e8c9]/65 transition-colors cursor-pointer"
+                    >
+                      <span className="truncate font-medium">{name}</span>
+                      {due > 0 ? (
+                        <span className="text-[11.5px] font-semibold text-[#b33b4c] whitespace-nowrap shrink-0">
+                          {T('বাকি', 'Due')} {money(due)}
+                        </span>
+                      ) : (
+                        <span className="text-[11.5px] text-[#52794b] whitespace-nowrap shrink-0">
+                          {T('পুরাতন', 'Existing')}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                {customerQuery && !hasExactCustomerMatch ? (
+                  <div className="px-3 py-2 text-[12px] text-[#650b2c] bg-[#fff8f0]">
+                    {T('নতুন কাস্টমার হিসেবে যোগ হবে:', 'Will add as new customer:')}{' '}
+                    <b>{customer.trim()}</b>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
 
@@ -222,10 +336,63 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
           <div className="summary-row"><b>{T('নেট বিক্রয় মূল্য', 'Net payable total')}</b><b style={{ color: '#650b2c', fontSize: 16 }}>{money(netTotal)}</b></div>
         </div>
 
-        <div className="modal-foot">
-          <button type="button" className="btn secondary" onClick={onClose}>{T('বাতিল', 'Cancel')}</button>
-          <button type="submit" className="btn" disabled={saving}>
-            {saving ? T('সংরক্ষণ হচ্ছে...', 'Saving...') : T('বিক্রয় সংরক্ষণ করুন', 'Save Sale')}
+        {dueMode ? (
+          <div
+            className="mt-3 rounded-xl border border-[#d8b66a] bg-[#f5e8c9]/45 p-3"
+          >
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div className="field-wrap" style={{ flex: '1 1 180px' }}>
+                <label>{T('কত টাকা পরিশোধ করেছেন? (০ = সম্পূর্ণ বাকি)', 'Amount paid? (0 = full due)')}</label>
+                <input
+                  className="field"
+                  type="number"
+                  min="0"
+                  max={netTotal}
+                  step="1"
+                  autoFocus
+                  value={duePaidInput}
+                  onChange={(e) => setDuePaidInput(e.target.value)}
+                />
+              </div>
+              <div className="text-right pb-1.5">
+                <div className="text-[11px] text-[#897b7e]">{T('বাকি থাকবে', 'Remaining due')}</div>
+                <b className="text-[16px] text-[#b33b4c]">{money(dueRemaining)}</b>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="modal-foot" style={{ flexWrap: 'wrap' }}>
+          <button type="button" className="btn secondary" onClick={onClose}>
+            {T('বাতিল', 'Cancel')}
+          </button>
+          <button
+            type="button"
+            className={`btn ${dueMode ? 'danger' : 'secondary'}`}
+            style={!dueMode ? { border: '1px solid #d8b66a' } : undefined}
+            disabled={saving}
+            onClick={() => {
+              if (!dueMode) {
+                setDueMode(true);
+                setDuePaidInput('0');
+              } else {
+                void completeSale('due');
+              }
+            }}
+          >
+            {dueMode
+              ? saving
+                ? T('সংরক্ষণ হচ্ছে...', 'Saving...')
+                : T('বাকি ওকে', 'Confirm due')
+              : T('বাকি', 'Due')}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={saving}
+            onClick={() => void completeSale('paid')}
+          >
+            {saving && !dueMode ? T('সংরক্ষণ হচ্ছে...', 'Saving...') : T('পরিশোধ', 'Paid')}
           </button>
         </div>
       </form>
@@ -272,9 +439,11 @@ export function SaleModal({ onClose, initialVariantId }: { onClose: () => void; 
 }
 
 export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => void }) {
-  const { T, lang, sales, returns, deleteSale, toast } = useApp();
+  const { T, lang, sales, returns, customerDues, deleteSale, toast } = useApp();
   const [showNew, setShowNew] = useState(false);
   const [detail, setDetail] = useState<Sale | null>(null);
+  const [tab, setTab] = useState<'invoices' | 'customers'>('invoices');
+  const [expandedCustomer, setExpandedCustomer] = useState<string | null>(null);
 
   const netSales =
     sales.reduce((a, x) => a + num(x.net), 0) -
@@ -290,6 +459,69 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
   const avgSalePrice = units > 0 ? netSales / units : 0;
   const avgCostPrice = units > 0 ? cogs / units : 0;
   const avgProfitPrice = units > 0 ? (netSales - cogs) / units : 0;
+
+  // Build customer purchase summary (net of sale returns)
+  const customerMap = new Map<
+    string,
+    {
+      key: string;
+      name: string;
+      totalQty: number;
+      totalAmount: number;
+      orderCount: number;
+      dueRemaining: number;
+      orders: Sale[];
+    }
+  >();
+
+  sales.forEach((s) => {
+    const rawName = (s.customer || '').trim();
+    const displayName = rawName || T('সাধারণ ক্রেতা', 'Walk-in customer');
+    const key = displayName.toLowerCase();
+    const saleReturns = returns.filter((r) => r.type === 'sale' && r.saleId === s.id);
+    const retQty = saleReturns.reduce((a, r) => a + num(r.qty), 0);
+    const retAmt = saleReturns.reduce((a, r) => a + num(r.amount), 0);
+    const existing = customerMap.get(key) || {
+      key,
+      name: displayName,
+      totalQty: 0,
+      totalAmount: 0,
+      orderCount: 0,
+      dueRemaining: 0,
+      orders: [],
+    };
+    existing.totalQty = Math.max(0, existing.totalQty + num(s.qty) - retQty);
+    existing.totalAmount = Math.max(0, existing.totalAmount + num(s.net) - retAmt);
+    existing.orderCount += 1;
+    existing.orders.push(s);
+    customerMap.set(key, existing);
+  });
+
+  customerDues.forEach((d) => {
+    const name = (d.customer || '').trim();
+    if (!name) return;
+    const rem = Math.max(0, num(d.totalAmount) - num(d.paidAmount));
+    if (rem <= 0) return;
+    const key = name.toLowerCase();
+    const existing = customerMap.get(key);
+    if (existing) {
+      existing.dueRemaining += rem;
+    } else {
+      customerMap.set(key, {
+        key,
+        name,
+        totalQty: 0,
+        totalAmount: 0,
+        orderCount: 0,
+        dueRemaining: rem,
+        orders: [],
+      });
+    }
+  });
+
+  const customerRows = [...customerMap.values()].sort(
+    (a, b) => b.totalAmount - a.totalAmount || b.dueRemaining - a.dueRemaining
+  );
 
   const handleDelete = async (s: Sale) => {
     if (!window.confirm(T(`বিক্রয় ইনভয়েস ${s.invoice} ডিলিট করবেন?`, `Delete sale invoice ${s.invoice}?`))) return;
@@ -341,25 +573,123 @@ export function SalesPage({ onOpenReturn }: { onOpenReturn: (saleId: string) => 
         </div>
       </div>
 
-      <DataTable
-        headers={[T('ইনভয়েস', 'Invoice'), T('তারিখ', 'Date'), T('ক্রেতা', 'Customer'), T('পণ্য', 'Product'), T('পরিমাণ', 'Qty'), T('বিক্রয়', 'Sales'), 'COGS', T('লাভ', 'Profit'), T('কাজ', 'Action')]}
-        isEmpty={sales.length === 0}
-        emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
-      >
-        {sales.slice().reverse().map((x) => (
-          <tr key={x.id}>
-            <td><button type="button" className="text-link" onClick={() => setDetail(x)}>{x.invoice}</button></td>
-            <td>{dateFmt(x.date, lang)}</td>
-            <td>{x.customer || '—'}</td>
-            <td>{x.lines.length > 1 ? `${x.lines.length} items` : `${x.productName}${x.variantName !== '—' ? ` · ${x.variantName}` : ''}`}</td>
-            <td>{x.qty}</td>
-            <td>{money(x.net)}</td>
-            <td>{money(x.cogs)}</td>
-            <td>{money(x.net - x.cogs)}</td>
-            <td><button type="button" className="icon-btn" onClick={() => onOpenReturn(x.id)}>{T('রিটার্ন', 'Return')}</button></td>
-          </tr>
-        ))}
-      </DataTable>
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="inline-flex rounded-lg border border-[#650b2c]/20 p-0.5 bg-[#faf4f6]">
+          <button
+            type="button"
+            onClick={() => setTab('invoices')}
+            className={`px-3 py-1.5 text-[12.5px] font-semibold rounded-md transition-colors cursor-pointer ${
+              tab === 'invoices' ? 'bg-[#650b2c] text-white' : 'text-[#5b3341] hover:bg-[#650b2c]/10'
+            }`}
+          >
+            {T('বিক্রয় ইনভয়েস', 'Invoices')} ({sales.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('customers')}
+            className={`px-3 py-1.5 text-[12.5px] font-semibold rounded-md transition-colors cursor-pointer ${
+              tab === 'customers' ? 'bg-[#650b2c] text-white' : 'text-[#5b3341] hover:bg-[#650b2c]/10'
+            }`}
+          >
+            {T('কাস্টমার তালিকা', 'Customers')} ({customerRows.length})
+          </button>
+        </div>
+      </div>
+
+      {tab === 'invoices' ? (
+        <DataTable
+          headers={[T('ইনভয়েস', 'Invoice'), T('তারিখ', 'Date'), T('ক্রেতা', 'Customer'), T('পণ্য', 'Product'), T('পরিমাণ', 'Qty'), T('বিক্রয়', 'Sales'), 'COGS', T('লাভ', 'Profit'), T('কাজ', 'Action')]}
+          isEmpty={sales.length === 0}
+          emptyText={T('এখনো কোনো তথ্য নেই', 'No records yet')}
+        >
+          {sales.slice().reverse().map((x) => (
+            <tr key={x.id}>
+              <td><button type="button" className="text-link" onClick={() => setDetail(x)}>{x.invoice}</button></td>
+              <td>{dateFmt(x.date, lang)}</td>
+              <td>{x.customer || '—'}</td>
+              <td>{x.lines.length > 1 ? `${x.lines.length} items` : `${x.productName}${x.variantName !== '—' ? ` · ${x.variantName}` : ''}`}</td>
+              <td>{x.qty}</td>
+              <td>{money(x.net)}</td>
+              <td>{money(x.cogs)}</td>
+              <td>{money(x.net - x.cogs)}</td>
+              <td><button type="button" className="icon-btn" onClick={() => onOpenReturn(x.id)}>{T('রিটার্ন', 'Return')}</button></td>
+            </tr>
+          ))}
+        </DataTable>
+      ) : (
+        <div className="panel">
+          <h3 style={{ marginTop: 0 }}>{T('কাস্টমার অনুযায়ী বিক্রির তালিকা', 'Sales by customer')}</h3>
+          {customerRows.length === 0 ? (
+            <div className="empty" style={{ padding: '24px 0', textAlign: 'center' }}>
+              {T('এখনো কোনো কাস্টমারের তথ্য নেই', 'No customer records yet')}
+            </div>
+          ) : (
+            <div className="flex flex-col divide-y divide-[#650b2c]/12">
+              {customerRows.map((c) => {
+                const isOpen = expandedCustomer === c.key;
+                return (
+                  <div key={c.key} className="py-3 first:pt-1 last:pb-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                        <b className="text-[15px] text-[#30232a] break-words">{c.name}</b>
+                        <span className="text-[12px] font-semibold text-[#650b2c] whitespace-nowrap">
+                          {c.totalQty} {T('পিস', 'pcs')}
+                        </span>
+                      </div>
+                      <b className="text-[15px] text-[#30232a] whitespace-nowrap shrink-0">
+                        {money(c.totalAmount)}
+                      </b>
+                    </div>
+
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-[#897b7e]">
+                        <span>{c.orderCount} {T('টি ইনভয়েস', 'order(s)')}</span>
+                        {c.dueRemaining > 0 ? (
+                          <b className="text-[#b33b4c]">
+                            {T('বাকি:', 'Due:')} {money(c.dueRemaining)}
+                          </b>
+                        ) : (
+                          <span className="text-[#52794b] font-semibold">
+                            {T('পরিশোধিত', 'Paid')}
+                          </span>
+                        )}
+                      </div>
+                      {c.orders.length > 0 ? (
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          style={{ minHeight: 26, padding: '2px 10px', fontSize: 11.5 }}
+                          onClick={() => setExpandedCustomer(isOpen ? null : c.key)}
+                        >
+                          {isOpen ? T('লুকান', 'Hide') : T('বিস্তারিত', 'Details')}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {isOpen && c.orders.length > 0 ? (
+                      <div className="mt-2.5 rounded-lg bg-[#fff8f0] border border-[#eadfe0] divide-y divide-[#eadfe0] px-2.5 py-1">
+                        {c.orders.slice().reverse().map((o) => (
+                          <div key={o.id} className="py-1.5 flex items-baseline justify-between gap-2 text-[12px]">
+                            <div className="min-w-0">
+                              <span className="text-[#897b7e]">{dateFmt(o.date, lang)}</span>
+                              {' · '}
+                              <button type="button" className="text-link" style={{ fontSize: 12 }} onClick={() => setDetail(o)}>
+                                {o.productName}
+                              </button>
+                              <span className="text-[#897b7e]"> ({o.qty} {T('পিস', 'pcs')})</span>
+                            </div>
+                            <b className="text-[#30232a] whitespace-nowrap">{money(o.net)}</b>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {showNew ? <SaleModal onClose={() => setShowNew(false)} /> : null}
 

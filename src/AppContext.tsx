@@ -141,7 +141,7 @@ interface AppContextValue {
       price: number;
       discount: number;
     }>;
-  }) => Promise<void>;
+  }) => Promise<string>;
   deleteSale: (sale: Sale) => Promise<void>;
   createReturn: (input: {
     type: 'sale' | 'purchase';
@@ -1718,8 +1718,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await batch.commit();
       await logAudit('New sale', invoice, `${savedLines.length} items, ৳${net.toFixed(2)}`);
+      return invoice;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `sales/${saleId}`);
+      throw err;
     }
   };
 
